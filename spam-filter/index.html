@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spam filter in the browser</title>
+<style>
+:root{--ink:#1d2a35;--paper:#f3f5f1;--line:#c5cdc9;--spam:#b3261e;--ham:#1c6b4f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:36px 24px}
+h1{font-size:34px;line-height:1.15;margin:0 0 6px;letter-spacing:-.02em}
+p{margin:0 0 20px}
+label{font-weight:600;display:block;margin-bottom:6px}
+textarea{width:100%;height:92px;padding:14px;font-family:inherit;font-size:22px;line-height:1.4;color:inherit;background:#fff;border:2px solid var(--ink);border-radius:6px;resize:vertical}
+.examples{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 26px}
+button{font-family:inherit;font-size:15px;padding:7px 12px;border:1px solid var(--line);border-radius:6px;background:#fff;color:inherit;cursor:pointer}
+button:hover{border-color:var(--ink)}
+.result{display:flex;justify-content:space-between;align-items:baseline;font-size:28px;font-weight:700}
+.track{height:16px;background:#dde3df;border-radius:4px;overflow:hidden;margin:8px 0 24px}
+#bar{height:100%;width:50%;background:var(--line)}
+#words{display:flex;flex-wrap:wrap;gap:8px;min-height:42px}
+.word{padding:5px 10px;border-radius:4px;color:#fff}
+.spam{background:var(--spam)}.ham{background:var(--ham)}
+.neutral{background:#dde3df;color:var(--ink)}
+.word small{opacity:.9;margin-left:6px;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<main>
+  <h1>Is this message spam?</h1>
+  <p id="status" role="status">Loading Python…</p>
+  <label for="message">Message</label>
+  <textarea id="message" disabled></textarea>
+  <div class="examples">
+    <button disabled>Claim your free prize now</button>
+    <button disabled>Can you review the meeting notes</button>
+    <button disabled>Free lunch at the team meeting today</button>
+  </div>
+  <div class="result"><span id="verdict">Waiting for a message</span><span id="percent"></span></div>
+  <div class="track"><div id="bar"></div></div>
+  <label>What each word suggests (red: spam, green: not spam)</label>
+  <div id="words"></div>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id);
+const get = async url => {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return r.text();
+};
+try {
+  const { loadPyodide } = await import("https://cdn.jsdelivr.net/npm/pyodide@314.0.8/pyodide.mjs");
+  const [py, code, data] = await Promise.all([loadPyodide(), get("spam_filter.py"), get("messages.csv")]);
+  // The same spam_filter.py that runs on the command line.
+  py.FS.writeFile("spam_filter.py", code);
+  py.globals.set("csv_text", data);
+  const check = py.runPython(`
+import json, sys
+sys.path.insert(0, ".")
+from spam_filter import SpamFilter, parse_messages
+model = SpamFilter(parse_messages(csv_text))
+lambda text: json.dumps([model.spam_probability(text), model.explain(text)])
+`);
+  const update = () => {
+    const [p, words] = JSON.parse(check($("message").value));
+    const seen = words.some(([, w]) => w !== 0);
+    const spam = p > 0.5;
+    $("verdict").textContent = !words.length ? "Waiting for a message" : !seen ? "Not sure: no known words" : spam ? "Spam" : "Not spam";
+    $("percent").textContent = seen ? `${Math.round(p * 100)}% spam` : "";
+    $("verdict").style.color = $("percent").style.color = seen ? `var(--${spam ? "spam" : "ham"})` : "";
+    $("bar").style.width = `${p * 100}%`;
+    $("bar").style.background = seen ? `var(--${spam ? "spam" : "ham"})` : "";
+    $("words").replaceChildren(...words.map(([word, w]) => {
+      const el = document.createElement("span");
+      el.className = "word " + (w > 0 ? "spam" : w < 0 ? "ham" : "neutral");
+      const n = document.createElement("small");
+      n.textContent = (w > 0 ? "+" : "") + w.toFixed(1);
+      el.append(word, n);
+      return el;
+    }));
+  };
+  $("message").addEventListener("input", update);
+  document.querySelectorAll("button").forEach(b => {
+    b.disabled = false;
+    b.onclick = () => { $("message").value = b.textContent; update(); };
+  });
+  $("message").disabled = false;
+  $("status").textContent = "Python is running in this page. Your message never leaves your browser.";
+} catch (e) {
+  $("status").textContent = `Could not start: ${e.message}. Serve this folder over HTTP and check your connection.`;
+}
+</script>
+</body>
+</html>
