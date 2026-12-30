@@ -60,12 +60,12 @@ import json, sys
 sys.path.insert(0, ".")
 from spam_filter import SpamFilter, parse_messages
 model = SpamFilter(parse_messages(csv_text))
-lambda text: json.dumps([model.spam_probability(text), model.explain(text)])
+lambda text: json.dumps([model.spam_probability(text), model.explain(text), model.verdict(text)])
 `);
   const update = () => {
-    const [p, words] = JSON.parse(check($("message").value));
-    const seen = words.some(([, w]) => w !== 0);
-    const spam = p > 0.5;
+    const [p, words, verdict] = JSON.parse(check($("message").value));
+    const seen = verdict !== "unsure";
+    const spam = verdict === "spam";
     $("verdict").textContent = !words.length ? "Waiting for a message" : !seen ? "Not sure: no known words" : spam ? "Spam" : "Not spam";
     $("percent").textContent = seen ? `${Math.round(p * 100)}% spam` : "";
     $("verdict").style.color = $("percent").style.color = seen ? `var(--${spam ? "spam" : "ham"})` : "";
