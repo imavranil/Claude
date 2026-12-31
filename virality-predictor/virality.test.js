@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { beta, binomial, createRandom, evaluate, EVENNESS, formatChance, gamma, poisson, predict, simulateSpread } from "./virality.js";
+import { beta, binomial, createRandom, describeNeeded, describeSpread, evaluate, EVENNESS, formatChance, gamma, poisson, predict, sharesNeeded, simulateSpread } from "./virality.js";
 
 const post = { views: 500, shares: 12, perShare: 40, target: 100000, audience: 1000000 };
 const cli = fileURLToPath(new URL("cli.js", import.meta.url));
@@ -83,6 +83,42 @@ test("a post with no shares stays where it is", () => {
   const { chance, reach } = predict({ ...post, shares: 0 });
   assert.equal(chance, 0);
   assert.deepEqual(reach, { low: 500, middle: 500, high: 500 });
+});
+
+test("the shares needed are where the chance crosses one half", () => {
+  // Starting below, above or on the answer must all find a crossing near the same place.
+  for (const shares of [0, 12, 17, 60, 500]) {
+    const needed = sharesNeeded({ ...post, shares });
+    assert.ok(predict({ ...post, shares: needed }).chance >= 0.5);
+    assert.ok(predict({ ...post, shares: needed - 1 }).chance < 0.5);
+    assert.ok(Math.abs(needed - sharesNeeded(post)) <= 1, `${needed} from ${shares}`);
+  }
+});
+
+test("the shares needed handle the ends of the scale", () => {
+  assert.equal(sharesNeeded({ ...post, target: 400 }), 0);
+  assert.equal(sharesNeeded({ ...post, perShare: 0.5 }), null);
+  assert.equal(sharesNeeded({ ...post, views: 1, shares: 0 }), null);
+  assert.throws(() => sharesNeeded({ ...post, views: 0 }), /Views so far/);
+});
+
+test("the shares needed are put in words", () => {
+  assert.match(describeNeeded(17, post), /about 17 shares from 500 views. This post is 5 short/);
+  assert.match(describeNeeded(17, { ...post, shares: 25 }), /8 ahead/);
+  assert.match(describeNeeded(12, post), /exactly there/);
+  assert.match(describeNeeded(null, post), /all 500 viewers/);
+  assert.match(describeNeeded(0, { ...post, target: 400 }), /already reached/);
+});
+
+test("a post with no shares is not called a close call", () => {
+  // Few views leave a wide range that spans 1, but nothing can spread without a share.
+  const input = { ...post, views: 5, shares: 0 };
+  const { spread } = predict(input);
+  assert.ok(spread.high > 1);
+  assert.match(describeSpread(spread, input), /Nobody has shared it/);
+  assert.match(describeSpread(predict(post).spread, post), /Too close to call/);
+  assert.match(describeSpread({ low: 1.1, high: 2 }, post), /Growing/);
+  assert.match(describeSpread({ low: 0.1, high: 0.9 }, post), /Fading/);
 });
 
 test("a target that is already met is certain", () => {

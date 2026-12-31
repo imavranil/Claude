@@ -126,6 +126,50 @@ export function predict(input, { runs = 2000, seed = 1 } = {}) {
   };
 }
 
+// The fewest shares, from the same number of views, that give at least an even chance.
+// Returns null when even a share from every viewer would not be enough.
+export function sharesNeeded(input, options) {
+  checkInput(input);
+  if (input.views >= input.target) return 0;
+  const enough = shares => predict({ ...input, shares }, options).chance >= 0.5;
+  // Start from the shares the post has, so the answer always agrees with its own prediction.
+  let low, high; // low is not enough, high is
+  if (enough(input.shares)) {
+    [low, high] = [0, input.shares];
+  } else {
+    low = input.shares;
+    high = Math.min(input.views, Math.max(1, low * 2));
+    while (!enough(high)) {
+      if (high === input.views) return null;
+      [low, high] = [high, Math.min(input.views, high * 2)];
+    }
+  }
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (enough(middle)) high = middle;
+    else low = middle;
+  }
+  return high;
+}
+
+// Puts that number in words, for the page and the command line.
+export function describeNeeded(needed, { views, shares, target }) {
+  const n = value => value.toLocaleString("en-US");
+  if (views >= target) return "It has already reached the target.";
+  if (needed === null) return `Even if all ${n(views)} viewers shared it, it would probably miss the target.`;
+  const gap = Math.abs(needed - shares);
+  const standing = gap === 0 ? "exactly there" : `${n(gap)} ${needed > shares ? "short" : "ahead"}`;
+  return `An even chance takes about ${n(needed)} ${needed === 1 ? "share" : "shares"} from ${n(views)} ${views === 1 ? "view" : "views"}. This post is ${standing}.`;
+}
+
+// Says whether the post is growing or fading, from the range of its spread.
+export function describeSpread({ low, high }, { shares }) {
+  if (shares === 0) return "Nobody has shared it yet, so nothing is spreading it.";
+  if (low > 1) return "Growing: each viewer brings in more than one other.";
+  if (high < 1) return "Fading: each viewer brings in fewer than one other.";
+  return "Too close to call: these numbers fit both a growing and a fading post.";
+}
+
 // A simulated 0 or 1 is not a certainty, so only say 0% or 100% when it is one.
 export function formatChance(chance, input) {
   if (input.views >= input.target) return "100%";

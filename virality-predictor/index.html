@@ -24,6 +24,7 @@ button:hover{border-color:var(--ink)}
 .answer{display:grid;grid-template-columns:auto 1fr;gap:8px 28px;align-items:center;margin-bottom:16px}
 #chance{font-size:60px;font-weight:700;line-height:1;letter-spacing:-.03em;white-space:nowrap}
 #summary{margin:0;font-size:18px}
+#needed{margin:4px 0 0;min-height:1.5em;font-weight:600}
 #detail{margin:4px 0 0}
 #error{margin:0;font-weight:600}
 [hidden]{display:none!important}
@@ -68,7 +69,7 @@ th,td{text-align:right;padding:5px 8px;border-bottom:1px solid var(--line)}
   <div id="result" hidden>
     <section class="card answer" aria-live="polite">
       <div id="chance"></div>
-      <div><p id="summary"></p><p id="detail" class="soft"></p></div>
+      <div><p id="summary"></p><p id="needed"></p><p id="detail" class="soft"></p></div>
     </section>
     <section class="card">
       <h2>100 of the simulated futures</h2>
@@ -82,7 +83,7 @@ th,td{text-align:right;padding:5px 8px;border-bottom:1px solid var(--line)}
   </div>
 </main>
 <script type="module">
-import { formatChance, predict } from "./virality.js";
+import { describeNeeded, describeSpread, formatChance, predict, sharesNeeded } from "./virality.js";
 
 const $ = id => document.getElementById(id);
 const form = $("form");
@@ -90,19 +91,14 @@ const count = n => Math.round(n).toLocaleString("en-US");
 const compact = n => n.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const percent = p => `${Math.round(p * 100)}%`;
 const RUNS = 2000, SHOWN = 100;
-let current;
+let current, neededTimer;
 
 function readInput() {
   return Object.fromEntries([...form.elements].map(el => [el.name, el.value === "" ? NaN : Number(el.value)]));
 }
 
-function verdict({ low, high }) {
-  if (low > 1) return "Growing: each viewer brings in more than one other.";
-  if (high < 1) return "Fading: each viewer brings in fewer than one other.";
-  return "Too close to call: these numbers fit both a growing and a fading post.";
-}
-
 function update() {
+  clearTimeout(neededTimer);
   let input, result;
   try {
     input = readInput();
@@ -117,10 +113,14 @@ function update() {
   $("result").hidden = false;
   const { chance, reach, spread, breakEven, paths } = result;
   $("chance").textContent = formatChance(chance, input);
-  $("summary").textContent = `chance of reaching ${count(input.target)} people. ${verdict(spread)}`;
+  $("summary").textContent = `chance of reaching ${count(input.target)} people. ${describeSpread(spread, input)}`;
   $("detail").textContent = `Each viewer brings in about ${spread.middle.toFixed(2)} more (90% range ${spread.low.toFixed(2)} to ${spread.high.toFixed(2)}). `
     + (breakEven > 1 ? `To keep growing, more than 1 in ${+breakEven.toFixed(1)} viewers must share. ` : "One new viewer or fewer per share can't keep a post growing. ")
     + `90% of runs end between ${count(reach.low)} and ${count(reach.high)} people.`;
+
+  // This takes about ten more predictions, so wait until the typing stops.
+  $("needed").textContent = "";
+  neededTimer = setTimeout(() => { $("needed").textContent = describeNeeded(sharesNeeded(input, { runs: RUNS }), input); }, 200);
 
   const shown = paths.slice(0, SHOWN);
   const viral = shown.filter(p => p.at(-1) >= input.target).length;

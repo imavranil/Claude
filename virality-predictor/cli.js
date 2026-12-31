@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { evaluate, formatChance, predict } from "./virality.js";
+import { describeNeeded, evaluate, formatChance, predict, sharesNeeded } from "./virality.js";
 
 const usage = `Usage: node cli.js --views 500 --shares 12 [options]
        node cli.js --evaluate
@@ -61,6 +61,7 @@ try {
     console.log(breakEven > 1
       ? `It keeps growing only if more than 1 in ${+breakEven.toFixed(1)} viewers share it`
       : "It can't keep growing: a share brings in one new viewer or fewer");
+    console.log(describeNeeded(sharesNeeded(input), input));
   }
 } catch (error) {
   console.error(error.message);
