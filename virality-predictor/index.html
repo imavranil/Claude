@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virality predictor</title>
+<style>
+:root{color-scheme:light dark;--ink:#22211f;--soft:#5c5a55;--page:#f6f4ef;--card:#fff;--line:#d9d6ce;--viral:#eb6834;--fade:#2a78d6}
+@media (prefers-color-scheme:dark){:root{--ink:#f2f0ea;--soft:#b5b2aa;--page:#111110;--card:#1a1a19;--line:#3a3935;--viral:#d95926;--fade:#3987e5}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 20px 48px}
+h1{font-size:32px;line-height:1.15;margin:0 0 6px;letter-spacing:-.02em}
+p{margin:0 0 20px}
+.soft{color:var(--soft)}
+form{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;align-items:end}
+label{font-size:14px;font-weight:600;line-height:1.3}
+input{display:block;width:100%;margin-top:5px;padding:9px 10px;font:inherit;font-size:18px;color:inherit;background:var(--card);border:1px solid var(--soft);border-radius:6px;font-variant-numeric:tabular-nums}
+.examples{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 24px}
+button{font:inherit;font-size:14px;padding:7px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit;cursor:pointer}
+button:hover{border-color:var(--ink)}
+:focus-visible{outline:2px solid var(--fade);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px}
+.answer{display:grid;grid-template-columns:auto 1fr;gap:8px 28px;align-items:center;margin-bottom:16px}
+#chance{font-size:60px;font-weight:700;line-height:1;letter-spacing:-.03em;white-space:nowrap}
+#summary{margin:0;font-size:18px}
+#detail{margin:4px 0 0}
+#error{margin:0;font-weight:600}
+[hidden]{display:none!important}
+h2{font-size:18px;margin:0 0 4px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:14px;margin:0 0 8px;padding:0;list-style:none}
+.legend li::before{content:"";display:inline-block;width:18px;height:3px;border-radius:2px;background:var(--key);margin-right:7px;vertical-align:middle}
+.plot{position:relative}
+svg{display:block;width:100%;height:360px;touch-action:pan-y}
+svg text{fill:var(--soft);font-size:12px;font-variant-numeric:tabular-nums}
+.grid{stroke:var(--line)}
+.target{stroke:var(--ink);stroke-dasharray:5 4}
+.run{fill:none;stroke-width:1.5;stroke-linejoin:round;opacity:.45}
+.cross{stroke:var(--soft)}
+#tip{position:absolute;bottom:52px;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13px;line-height:1.45;width:190px;box-shadow:0 2px 8px #0002}
+#tip b{font-size:15px}
+details{margin-top:14px}
+summary{cursor:pointer}
+.scroll{max-height:300px;overflow:auto;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:5px 8px;border-bottom:1px solid var(--line)}
+@media (max-width:760px){form{grid-template-columns:1fr 1fr}.answer{grid-template-columns:1fr}svg{height:300px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Will this post go viral?</h1>
+  <p class="soft">Enter a post's first numbers. The page plays out its future 2,000 times and counts how often it takes off.</p>
+  <form id="form">
+    <label>Views so far<input name="views" type="number" min="1" step="1" value="500" required></label>
+    <label>Shares so far<input name="shares" type="number" min="0" step="1" value="12" required></label>
+    <label>New viewers per share<input name="perShare" type="number" min="0.1" step="any" value="40" required></label>
+    <label>Viral means reaching<input name="target" type="number" min="1" step="1" value="100000" required></label>
+    <label>Possible audience<input name="audience" type="number" min="1" step="1" value="1000000" required></label>
+  </form>
+  <div class="examples" id="examples">
+    <button type="button" data-views="500" data-shares="4">Slow start: 4 shares</button>
+    <button type="button" data-views="500" data-shares="12">On the edge: 12 shares</button>
+    <button type="button" data-views="500" data-shares="25">Taking off: 25 shares</button>
+    <button type="button" data-views="20" data-shares="1">Too early to say: 20 views</button>
+  </div>
+  <p id="error" class="card" role="alert" hidden></p>
+  <div id="result" hidden>
+    <section class="card answer" aria-live="polite">
+      <div id="chance"></div>
+      <div><p id="summary"></p><p id="detail" class="soft"></p></div>
+    </section>
+    <section class="card">
+      <h2>100 of the simulated futures</h2>
+      <ul class="legend"><li id="viralKey" style="--key:var(--viral)"></li><li id="fadeKey" style="--key:var(--fade)"></li></ul>
+      <div class="plot" id="plot"><svg id="chart" tabindex="0" role="img" aria-label="People reached after each wave of sharing in 100 simulated futures. Use the left and right arrow keys to read each wave, or open the table below."></svg><div id="tip" hidden></div></div>
+      <p id="cut" class="soft" style="font-size:14px;margin:6px 0 0"></p>
+      <details><summary>Show as a table</summary><div class="scroll"><table>
+        <thead><tr><th>Wave</th><th>Middle run has reached</th><th>Runs past the target</th><th>Runs still spreading</th></tr></thead>
+        <tbody id="rows"></tbody></table></div></details>
+    </section>
+  </div>
+</main>
+<script type="module">
+import { formatChance, predict } from "./virality.js";
+
+const $ = id => document.getElementById(id);
+const form = $("form");
+const count = n => Math.round(n).toLocaleString("en-US");
+const compact = n => n.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const percent = p => `${Math.round(p * 100)}%`;
+const RUNS = 2000, SHOWN = 100;
+let current;
+
+function readInput() {
+  return Object.fromEntries([...form.elements].map(el => [el.name, el.value === "" ? NaN : Number(el.value)]));
+}
+
+function verdict({ low, high }) {
+  if (low > 1) return "Growing: each viewer brings in more than one other.";
+  if (high < 1) return "Fading: each viewer brings in fewer than one other.";
+  return "Too close to call: these numbers fit both a growing and a fading post.";
+}
+
+function update() {
+  let input, result;
+  try {
+    input = readInput();
+    result = predict(input, { runs: RUNS });
+  } catch (error) {
+    $("error").textContent = error.message;
+    $("error").hidden = false;
+    $("result").hidden = true;
+    return;
+  }
+  $("error").hidden = true;
+  $("result").hidden = false;
+  const { chance, reach, spread, breakEven, paths } = result;
+  $("chance").textContent = formatChance(chance, input);
+  $("summary").textContent = `chance of reaching ${count(input.target)} people. ${verdict(spread)}`;
+  $("detail").textContent = `Each viewer brings in about ${spread.middle.toFixed(2)} more (90% range ${spread.low.toFixed(2)} to ${spread.high.toFixed(2)}). `
+    + (breakEven > 1 ? `To keep growing, more than 1 in ${+breakEven.toFixed(1)} viewers must share. ` : "One new viewer or fewer per share can't keep a post growing. ")
+    + `90% of runs end between ${count(reach.low)} and ${count(reach.high)} people.`;
+
+  const shown = paths.slice(0, SHOWN);
+  const viral = shown.filter(p => p.at(-1) >= input.target).length;
+  $("viralKey").textContent = `${viral} reached the target`;
+  $("fadeKey").textContent = `${SHOWN - viral} did not`;
+
+  // Wide enough for nearly every run; the few longest are cut off at the edge.
+  const lengths = paths.map(p => p.length - 1).sort((a, b) => a - b);
+  const waves = Math.min(40, Math.max(4, lengths[Math.floor(RUNS * 0.95)]));
+  const cut = shown.filter(p => p.length - 1 > waves).length;
+  $("cut").textContent = "A dot marks where a run stops." + (cut ? ` ${cut} ${cut === 1 ? "run goes" : "runs go"} on past wave ${waves}.` : "");
+  const at = (path, wave) => path[Math.min(wave, path.length - 1)];
+  const table = Array.from({ length: waves + 1 }, (_, wave) => ({
+    wave,
+    middle: paths.map(p => at(p, wave)).sort((a, b) => a - b)[RUNS / 2],
+    past: paths.filter(p => at(p, wave) >= input.target).length / RUNS,
+    spreading: paths.filter(p => p.length - 1 > wave).length / RUNS,
+  }));
+  $("rows").replaceChildren(...table.map(row => {
+    const tr = document.createElement("tr");
+    for (const text of [row.wave, count(row.middle), percent(row.past), percent(row.spreading)]) tr.insertCell().textContent = text;
+    return tr;
+  }));
+  current = { input, shown, waves, table };
+  draw();
+}
+
+function add(parent, name, attributes, text) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
+  if (text !== undefined) el.textContent = text;
+  parent.append(el);
+  return el;
+}
+
+function draw() {
+  if (!current) return;
+  const { input, shown, waves } = current;
+  const svg = $("chart");
+  const width = svg.clientWidth, height = svg.clientHeight;
+  if (!width) return;
+  const box = { left: 46, right: width - 12, top: 14, bottom: height - 40 };
+  const floor = Math.floor(Math.log10(input.views));
+  const top = Math.max(floor + 1, Math.log10(input.audience));
+  const x = wave => box.left + (wave / waves) * (box.right - box.left);
+  const y = n => box.bottom - ((Math.log10(n) - floor) / (top - floor)) * (box.bottom - box.top);
+  svg.replaceChildren();
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  for (let e = floor; e <= top; e++) {
+    add(svg, "line", { class: "grid", x1: box.left, x2: box.right, y1: y(10 ** e), y2: y(10 ** e) });
+    add(svg, "text", { x: box.left - 8, y: y(10 ** e) + 4, "text-anchor": "end" }, compact(10 ** e));
+  }
+  const step = Math.ceil(waves / Math.max(4, Math.floor(width / 90)));
+  for (let wave = 0; wave <= waves; wave += step) add(svg, "text", { x: x(wave), y: box.bottom + 18, "text-anchor": "middle" }, wave);
+  add(svg, "text", { x: (box.left + box.right) / 2, y: height - 4, "text-anchor": "middle" }, "Waves of sharing");
+  for (const path of shown) {
+    const color = path.at(-1) >= input.target ? "var(--viral)" : "var(--fade)";
+    const points = path.slice(0, waves + 1);
+    if (points.length > 1) add(svg, "polyline", { class: "run", style: `stroke:${color}`, points: points.map((n, i) => `${x(i).toFixed(1)},${y(n).toFixed(1)}`).join(" ") });
+    // A dot marks where a run stops.
+    if (path.length <= waves + 1) add(svg, "circle", { style: `fill:${color}`, cx: x(path.length - 1), cy: y(path.at(-1)), r: 2.5 });
+  }
+  add(svg, "line", { class: "target", x1: box.left, x2: box.right, y1: y(input.target), y2: y(input.target) });
+  // The label sits under the line when there is no room above it.
+  const labelY = y(input.target) - 7 < box.top + 6 ? y(input.target) + 16 : y(input.target) - 7;
+  add(svg, "text", { x: box.left + 6, y: labelY, style: "fill:var(--ink);font-weight:600;paint-order:stroke;stroke:var(--card);stroke-width:4px" }, `Viral: ${compact(input.target)}`);
+  current.x = x;
+  current.box = box;
+  current.cross = add(svg, "line", { class: "cross", y1: box.top, y2: box.bottom, visibility: "hidden" });
+  $("tip").hidden = true;
+  current.wave = undefined;
+}
+
+function showWave(wave) {
+  const { table, x, box, cross } = current;
+  current.wave = Math.min(table.length - 1, Math.max(0, wave));
+  const row = table[current.wave];
+  cross.setAttribute("x1", x(row.wave));
+  cross.setAttribute("x2", x(row.wave));
+  cross.setAttribute("visibility", "visible");
+  const line = (value, label) => {
+    const div = document.createElement("div");
+    const b = document.createElement("b");
+    b.textContent = value;
+    div.append(b, ` ${label}`);
+    return div;
+  };
+  const tip = $("tip");
+  tip.replaceChildren(line(`Wave ${row.wave}`, ""), line(count(row.middle), "people in the middle run"), line(percent(row.past), "of runs past the target"), line(percent(row.spreading), "of runs still spreading"));
+  tip.hidden = false;
+  tip.style.left = `${x(row.wave) + 202 > box.right ? Math.max(0, x(row.wave) - 202) : x(row.wave) + 12}px`;
+}
+function hideWave() {
+  $("tip").hidden = true;
+  current?.cross?.setAttribute("visibility", "hidden");
+}
+
+$("chart").addEventListener("pointermove", event => {
+  const { box, waves } = current;
+  const left = event.clientX - $("chart").getBoundingClientRect().left;
+  showWave(Math.round(((left - box.left) / (box.right - box.left)) * waves));
+});
+$("chart").addEventListener("pointerleave", hideWave);
+$("chart").addEventListener("blur", hideWave);
+$("chart").addEventListener("focus", event => { if (event.target.matches(":focus-visible")) showWave(0); });
+$("chart").addEventListener("keydown", event => {
+  const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+  if (!move) return;
+  event.preventDefault();
+  showWave((current.wave ?? 0) + move);
+});
+form.addEventListener("input", update);
+form.addEventListener("submit", event => event.preventDefault());
+$("examples").addEventListener("click", event => {
+  const { views, shares } = event.target.dataset;
+  if (!views) return;
+  form.elements.views.value = views;
+  form.elements.shares.value = shares;
+  update();
+});
+new ResizeObserver(draw).observe($("plot"));
+update();
+</script>
+</body>
+</html>

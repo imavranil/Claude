@@ -1,0 +1,12 @@
+{
+  "name": "virality-predictor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Estimates the chance that a post goes viral from its first views and shares",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test",
+    "evaluate": "node cli.js --evaluate"
+  }
+}
