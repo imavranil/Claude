@@ -2,6 +2,10 @@
 
 Six things go wrong in an invented city over eight weeks: a power cut, a burst pipe, a slow water leak, a closed road, a street festival and a public holiday. The SQL finds them in the hourly readings for power, water, traffic and help calls. All the detection is SQL, and the browser page and the command line run the same files.
 
+![Demo of the page finding six hidden events, then a seventh added by hand](demo.gif)
+
+[Watch the demo as a video](demo.mp4)
+
 ## Run it
 
 For the browser version, start a local server in this folder and open http://localhost:8000. The page downloads DuckDB (up to 35 MB) from the jsDelivr CDN on the first visit. The queries then run on your computer and no data is sent anywhere.
@@ -25,11 +29,10 @@ duckdb -f generate.sql -f detect.sql -f report.sql
  3   Old Town    Sun 20 Sep 17:00       6   Traffic +67%                       11.6
  4   Old Town    Tue 06 Oct 08:00       9   Traffic -65%                       11.5
  5   Whole city  Wed 09 Sep 00:00      24   Traffic -35%                       10.3
- 6   Riverside   Sun 27 Sep 19:00      20   Water +13%                          5.7
- 7   Riverside   Tue 29 Sep 06:00      11   Water +15%                          5.6
+ 6   Riverside   Sun 27 Sep 19:00      46   Water +14%                          5.7
 ```
 
-All of these are real. The last two are parts of the same slow leak.
+These are the six hidden events, with no false alarms. The last one is the slow leak.
 
 To use your own data, make a CSV with the columns `city`, `district`, `measure`, `hour` and `value`, with one row per hour:
 
@@ -52,7 +55,7 @@ duckdb -cmd "SET VARIABLE cities = 100" -f generate.sql -f detect.sql -f evaluat
 2. **City or district?** If the middle district is 10% above its expected value, the whole city is, perhaps because of the weather. That shift is scored under "Whole city" and taken out of each district, so a holiday is one finding instead of six.
 3. **Strength.** Each miss is divided by the usual size of a miss for that place, measure and part of the day. A strength of 5 is about five times a normal wobble.
 4. **Sudden and slow.** Single hours catch a power cut. A slow leak is too small to see in any one hour, so 24-hour averages are scored too.
-5. **Joining up.** Flagged hours close together become one incident, and incidents in the same place at the same time become one event. A single odd hour has to clear a higher bar.
+5. **Joining up.** Flagged hours within three hours of each other become one incident. Parts of a slow change can be up to a day apart, because the score behind them covers a day. Then incidents in the same place at the same time become one event. A single odd hour has to clear a higher bar.
 
 ## How well it does
 
@@ -60,9 +63,11 @@ On cities 1 to 100, with 600 hidden events. The default strength of 5 was chosen
 
 | Report at strength | Events found | Slow leaks found | False alarms per city in 8 weeks |
 |---|---|---|---|
-| 4 | 600 of 600 | 100 of 100 | 18.9 |
+| 4 | 600 of 600 | 100 of 100 | 19.3 |
 | **5 (default)** | 600 of 600 | 100 of 100 | 2.4 |
-| 6 | 588 of 600 | 88 of 100 | 0.2 |
+| 6 | 589 of 600 | 89 of 100 | 0.25 |
+
+At the default, 95 of the 100 slow leaks are reported in one piece and 5 in two.
 
 The hidden events are quite large. With them about half as strong (`SET VARIABLE event_size = 0.5`), the default finds 468 of 600: only 37 of the 100 slow leaks and 33 of the 100 street festivals.
 
@@ -72,6 +77,6 @@ The hidden events are quite large. With them about half as strong (`SET VARIABLE
 - It looks back over a finished period, using weeks before and after each hour. It is not a live alarm.
 - It needs at least four weeks of hourly data, and with so little it raises more false alarms and misses more. Eight weeks is much better. Trouble that returns at the same time every week looks normal to it.
 - It compares districts to spot citywide changes, so it needs at least three. Trouble in most districts at once is reported as citywide.
-- It finds a slow change hours after it began (7 hours off in the typical case), and may report one long leak in several parts.
+- It finds a slow change hours after it began (6 hours off in the typical case), and sometimes reports one long leak in two parts. Two separate slow changes less than a day apart may be reported as one.
 - It says what changed and where, not why.
 - Missing hours are skipped, not reported.

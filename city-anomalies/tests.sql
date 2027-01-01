@@ -43,6 +43,31 @@ SELECT check_that('a slow change is found by the daily score',
   (SELECT count(*) = 1 AND bool_and(district = 'East' AND measure = 'B' AND only_slow
           AND starts < '2026-02-11' AND ends > '2026-02-12') FROM incidents));
 
+-- A slow rise that pauses for half a day is one incident. A rise and then a fall are two.
+CREATE OR REPLACE TABLE readings AS
+SELECT * REPLACE (CASE WHEN (district, measure) NOT IN (('East', 'B'), ('West', 'A')) THEN value
+                       WHEN hour >= '2026-02-10' AND hour < '2026-02-11 12:00' THEN value * 1.07
+                       WHEN hour >= '2026-02-12' AND hour < '2026-02-13 12:00'
+                       THEN value * CASE district WHEN 'East' THEN 1.07 ELSE 0.93 END
+                       ELSE value END AS value) FROM calm;
+.read detect.sql
+SELECT check_that('the pause has more than three quiet hours',
+  (SELECT count(*) > 3 FROM scored WHERE district = 'East' AND measure = 'B' AND greatest(abs(sudden), abs(slow)) < 5
+   AND hour BETWEEN '2026-02-11' AND '2026-02-12 12:00'));
+SELECT check_that('a slow change that pauses is one incident',
+  (SELECT count(*) = 1 AND bool_and(starts < '2026-02-10 12:00' AND ends > '2026-02-13') FROM incidents WHERE district = 'East'));
+SELECT check_that('a slow rise and a slow fall stay separate',
+  (SELECT count(*) = 2 AND min(change) < 0 AND max(change) > 0 FROM incidents WHERE district = 'West'));
+
+-- A seven-hour power cut on two days in a row, in one of the invented cities.
+SET VARIABLE first_city = 1003;
+.read generate.sql
+UPDATE readings SET value = value * 0.15
+WHERE measure = 'Power' AND district = 'Millfield' AND hour::DATE IN ('2026-10-01', '2026-10-02') AND hour(hour) BETWEEN 9 AND 15;
+.read detect.sql
+SELECT check_that('sudden trouble on two days is two incidents',
+  (SELECT count(*) = 2 FROM incidents WHERE measure = 'Power' AND district = 'Millfield' AND starts < '2026-10-03' AND ends > '2026-10-01'));
+
 -- One odd hour must clear a higher bar than several in a row.
 CREATE OR REPLACE TABLE readings AS
 SELECT * REPLACE (CASE WHEN measure = 'B' AND district = 'East' AND hour = '2026-02-10 12:00'

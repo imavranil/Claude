@@ -55,15 +55,21 @@ SELECT * EXCLUDE (day_mean),
            PARTITION BY city, district, measure), 0.15) AS slow
 FROM daily;
 
--- 4. Join flagged hours that are at most three hours apart into one incident.
+-- 4. Join flagged hours that are at most three hours apart into one incident. The slow score
+--    averages a day, so parts of a slow change in the same direction can be up to a day apart.
+--    Very sudden hours don't get that reach, or power cuts on two days would become one.
 --    A single odd hour is often chance, so on its own it has to clear a bar half as high again.
 CREATE OR REPLACE TEMP TABLE incidents AS
 WITH flagged AS (
-  SELECT *, greatest(abs(sudden), abs(slow)) AS strength
+  SELECT *, greatest(abs(sudden), abs(slow)) AS strength,
+         CASE WHEN abs(slow) >= 0.5 * coalesce(getvariable('threshold'), 5)
+               AND abs(sudden) < 1.5 * coalesce(getvariable('threshold'), 5) THEN sign(slow) ELSE 0 END AS slow_way
   FROM scored
   WHERE strength >= coalesce(getvariable('threshold'), 5)
 ), marked AS (
-  SELECT *, hour - lag(hour) OVER w <= INTERVAL 3 HOURS AS joins_previous
+  SELECT *, hour - lag(hour) OVER w <=
+            CASE WHEN slow_way <> 0 AND slow_way = lag(slow_way) OVER w
+                 THEN INTERVAL 24 HOURS ELSE INTERVAL 3 HOURS END AS joins_previous
   FROM flagged
   WINDOW w AS (PARTITION BY city, district, measure ORDER BY hour)
 ), numbered AS (
