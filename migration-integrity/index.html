@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migration integrity checks</title>
+<style>
+:root{--ink:#26233a;--paper:#f7f5f8;--line:#cfc9d6;--hit:#7a3b8f;--stop:#a8323e;--go:#226b5a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:26px 24px 60px}
+h1{font-size:30px;line-height:1.2;margin:0 0 4px;letter-spacing:-.02em}
+h2{font-size:17px;margin:0 0 8px}
+p{margin:0 0 16px;max-width:75ch}
+.cols{display:grid;grid-template-columns:330px minmax(0,1fr);gap:36px}
+@media(max-width:800px){.cols{grid-template-columns:minmax(0,1fr)}}
+fieldset{border:0;padding:0;margin:0 0 16px}legend{font-weight:700;font-size:17px;padding:0;margin-bottom:6px}
+label{display:flex;gap:9px;align-items:flex-start;padding:4px 0;cursor:pointer}
+input{width:17px;height:17px;margin:4px 0 0;flex:none;accent-color:var(--hit)}
+.layers{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
+@media(max-width:500px){.layers{grid-template-columns:1fr 1fr}}
+.layer{border:2px solid var(--line);border-radius:5px;padding:10px 12px;background:#fff}
+.layer b{display:block;font-size:26px;line-height:1.2}
+.layer.hit{background:var(--hit);border-color:var(--hit);color:#fff}
+.decision{font-size:25px;font-weight:700;line-height:1.25;margin-bottom:4px}
+.go{color:var(--go)}.stop{color:var(--stop)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+td,th{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums;padding-right:18px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Did every record survive the move?</h1>
+  <p>This moves invented correctional records from an old system to a new one. Switch on a migration bug and see which checks notice it.</p>
+  <div class="cols">
+    <form>
+      <fieldset id="bugs"><legend>Migration bugs</legend></fieldset>
+      <fieldset><legend>Old system</legend>
+        <label><input type="checkbox" id="inherited"> Some release dates were already wrong</label>
+      </fieldset>
+    </form>
+    <section aria-label="Results">
+      <div class="layers" id="layers"></div>
+      <div class="decision" id="decision" role="status"></div>
+      <p id="size"></p>
+      <h2>What the checks found</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Layer</th><th>Finding</th><th>Records</th><th>Examples</th></tr></thead>
+        <tbody id="findings"></tbody>
+      </table></div>
+    </section>
+  </div>
+</main>
+<script type="module">
+import { LAYERS, validate } from "./checks.js";
+import { makeExtract } from "./legacy.js";
+import { BUGS, migrate } from "./migrate.js";
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+for (const [bug, label] of Object.entries(BUGS)) {
+  const l = el("label"), i = el("input"); i.type = "checkbox"; i.value = bug; l.append(i, label); $("bugs").append(l);
+}
+function update() {
+  const on = new Set([...$("bugs").querySelectorAll(":checked")].map((i) => i.value));
+  const source = makeExtract({ seed: 4, mistakes: $("inherited").checked ? 0.03 : 0 });
+  const { findings, decision } = validate(source, migrate(source, on));
+  $("layers").replaceChildren(...Object.entries(LAYERS).map(([id, name]) => {
+    const n = findings.filter((f) => f.layer === id).length, d = el("div", null, "layer" + (n ? " hit" : ""));
+    d.append(el("b", n), name); return d;
+  }));
+  $("decision").textContent = decision === "go" ? "Go: nothing found" : "Stop: review before go-live";
+  $("decision").className = "decision " + decision;
+  $("size").textContent = `${source.persons.length} people, ${source.sentences.length} sentences and ${source.housing.length} housing moves checked`;
+  $("findings").replaceChildren(...findings.map((f) => {
+    const r = el("tr"); r.append(el("td", LAYERS[f.layer]), el("td", f.check), el("td", f.count, "n"), el("td", f.examples.join(", "))); return r;
+  }));
+  if (!findings.length) { const r = el("tr"), c = el("td", "Nothing"); c.colSpan = 4; r.append(c); $("findings").append(r); }
+}
+document.querySelector("form").oninput = update;
+update();
+</script>
+</body>
+</html>

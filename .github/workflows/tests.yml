@@ -52,3 +52,31 @@ jobs:
       - run: pip install duckdb-cli==2.0.1
       - run: duckdb -bail -f tests.sql
       - run: duckdb -bail -cmd "SET VARIABLE cities = 20" -f generate.sql -f detect.sql -f evaluate.sql
+
+  edi-claims-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: edi-claims-pipeline
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: npm test
+      - run: npm run evaluate
+
+  migration-integrity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: migration-integrity
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: npm test
+      - run: npm run evaluate

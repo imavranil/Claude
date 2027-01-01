@@ -5,3 +5,12 @@
 | [spam-filter](spam-filter) | Python | Naive Bayes spam filter that also runs in the browser |
 | [virality-predictor](virality-predictor) | JavaScript | Estimates the chance that a post goes viral from its first views and shares |
 | [city-anomalies](city-anomalies) | SQL (DuckDB) | Finds power cuts, leaks and closed roads in an invented city's hourly readings |
+
+## Software testing projects
+
+JavaScript projects about testing in healthcare, government and AI.
+
+| Project | What it does |
+|---|---|
+| [edi-claims-pipeline](edi-claims-pipeline) | Checks HIPAA X12 claim and payment files in five stages and rejects only what is wrong |
+| [migration-integrity](migration-integrity) | Simulates a five-year correctional records migration and shows which checks notice which bugs |

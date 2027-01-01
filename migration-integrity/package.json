@@ -1,0 +1,12 @@
+{
+  "name": "migration-integrity",
+  "version": "1.0.0",
+  "description": "Checks data integrity in a simulated five-year migration of a correctional records system",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "demo": "node cli.js",
+    "evaluate": "node cli.js --evaluate"
+  }
+}

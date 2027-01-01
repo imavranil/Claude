@@ -1,0 +1,12 @@
+{
+  "name": "edi-claims-pipeline",
+  "version": "1.0.0",
+  "description": "Validates a subset of HIPAA X12 837P claim and 835 payment files",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "demo": "node cli.js --demo",
+    "evaluate": "node cli.js --evaluate"
+  }
+}

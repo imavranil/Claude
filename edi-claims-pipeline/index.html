@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EDI claims pipeline</title>
+<style>
+:root{--ink:#16302b;--paper:#f4f6f3;--line:#c3cec8;--ok:#1d7350;--bad:#b3311f;--mute:#56685f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:26px 24px 60px}
+h1{font-size:30px;line-height:1.2;margin:0 0 4px;letter-spacing:-.02em}
+h2{font-size:17px;margin:20px 0 8px}
+p{margin:0 0 14px}
+.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px}
+select,button{font:inherit;padding:7px 10px;border:1px solid var(--ink);border-radius:5px;background:#fff;color:inherit}
+button{cursor:pointer}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+@media(max-width:800px){.cols{grid-template-columns:minmax(0,1fr)}}
+.file{height:440px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:5px;font:13px/1.65 ui-monospace,Consolas,monospace}
+.seg{display:flex;white-space:pre;min-width:max-content;padding-right:12px}
+.seg i{font-style:normal;color:var(--mute);width:42px;text-align:right;padding-right:12px;flex:none;user-select:none}
+.seg.hit{background:#fbe0da;color:#7d1d10;font-weight:600}
+textarea{width:100%;height:440px;font:13px/1.65 ui-monospace,Consolas,monospace;padding:10px;border:1px solid var(--ink);border-radius:5px}
+ol.stages{display:flex;list-style:none;margin:0 0 16px;padding:0;gap:4px}
+.stages li{flex:1;padding:8px 6px;text-align:center;font-size:14px;color:#fff;background:var(--ok);text-transform:capitalize}
+.stages li.failed{background:var(--bad)}.stages li.skipped{background:#dbe2de;color:var(--ink)}
+.stages small{display:block;font-size:12px}
+.status{font-size:25px;font-weight:700;line-height:1.25}
+.status.accepted{color:var(--ok)}.status.rejected,.status.partial{color:var(--bad)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+td,th{text-align:left;padding:6px 8px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+code{font:13px ui-monospace,Consolas,monospace}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Check a claims file before the payer does</h1>
+  <p>Choose a mistake and see which stage catches it. All data here is invented, and nothing leaves this page.</p>
+  <div class="controls">
+    <label>File <select id="fault"><option value="">Correct claims (837P)</option></select></label>
+    <button id="edit">Paste or edit a file</button>
+  </div>
+  <div class="cols">
+    <section aria-label="File">
+      <div class="file" id="view" tabindex="0"></div>
+      <textarea id="text" spellcheck="false" aria-label="EDI file text" hidden></textarea>
+    </section>
+    <section aria-label="Result">
+      <ol class="stages" id="stages"></ol>
+      <div class="status" id="status" role="status"></div>
+      <p id="summary"></p>
+      <h2>Problems found</h2>
+      <table><tbody id="findings"></tbody></table>
+      <h2>Claims</h2>
+      <table><tbody id="claims"></tbody></table>
+    </section>
+  </div>
+</main>
+<script type="module">
+import { runPipeline, STAGES } from "./pipeline.js";
+import { CLAIM_FAULTS, claimText, paymentText } from "./sample.js";
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const row = (...cells) => { const r = el("tr"); r.append(...cells.map((c) => { const d = el("td"); d.append(c); return d; })); return r; };
+
+const options = el("optgroup"); options.label = "Claims with one mistake";
+for (const name of Object.keys(CLAIM_FAULTS)) options.append(new Option(name, name));
+$("fault").append(new Option("Correct payments (835)", "835"), options);
+
+function show() {
+  const text = $("text").value, run = runPipeline(text);
+  const hits = new Set(run.findings.map((f) => f.segment));
+  const ending = text.trimStart()[105] ?? "~";
+  const segments = text.split(ending).map((s) => s.trim()).filter(Boolean);
+  $("view").replaceChildren(...segments.map((s, i) => {
+    const d = el("div", null, "seg" + (hits.has(i + 1) ? " hit" : ""));
+    d.append(el("i", i + 1), s + ending); return d;
+  }));
+  const first = $("view").querySelector(".hit");
+  $("view").scrollTop = first ? first.offsetTop - $("view").offsetTop - 180 : 0;
+  $("stages").replaceChildren(...STAGES.map((s) => { const li = el("li", s, run.stages[s]); li.append(el("small", run.stages[s])); return li; }));
+  $("status").textContent = { accepted: "File accepted", partial: "Some claims rejected", rejected: "File rejected" }[run.status];
+  $("status").className = "status " + run.status;
+  $("summary").textContent = `${run.accepted.length} accepted, ${run.rejected.length} rejected`;
+  $("findings").replaceChildren(...(run.findings.length ? run.findings.map((f) => row(f.segment ? `Segment ${f.segment}` : "File", f.message, el("code", f.code))) : [row("None")]));
+  const seen = [...run.accepted.map((c) => [c, "Accepted"]), ...run.rejected.map((c) => [c, "Rejected"])];
+  $("claims").replaceChildren(...seen.map(([c, s]) => { const b = el("b", s); b.style.color = s === "Accepted" ? "var(--ok)" : "var(--bad)"; return row(el("code", c || "(blank)"), b); }));
+}
+function load() {
+  const v = $("fault").value;
+  $("text").value = v === "835" ? paymentText(4, 5) : claimText(4, 5, v || undefined);
+  show();
+}
+$("fault").onchange = load;
+$("text").oninput = show;
+$("edit").onclick = () => {
+  const editing = $("text").hidden;
+  $("text").hidden = !editing; $("view").hidden = editing;
+  $("edit").textContent = editing ? "Show numbered segments" : "Paste or edit a file";
+  if (editing) $("text").focus(); else show();
+};
+load();
+</script>
+</body>
+</html>
