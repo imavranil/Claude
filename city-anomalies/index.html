@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>City anomaly detection</title>
+<style>
+:root{color-scheme:light dark;--ink:#22211f;--soft:#5c5a55;--page:#f6f4ef;--card:#fff;--line:#d9d6ce;--focus:#2a78d6;--actual:#2a78d6;--usual:#8a877f;--span:#eb683422;--none:#efefef;--lo:#a9cdf3;--low:#1f66bd;--hi:#f5bbb6;--high:#d53a39}
+@media (prefers-color-scheme:dark){:root{--ink:#f2f0ea;--soft:#b5b2aa;--page:#111110;--card:#1a1a19;--line:#3a3935;--focus:#3987e5;--actual:#3987e5;--usual:#96938a;--span:#d9592638;--none:#2e2e2c;--lo:#24486f;--low:#5aa0f2;--hi:#6e3230;--high:#f0605d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 20px 48px}
+h1{font-size:32px;line-height:1.15;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:20px;margin:0 0 4px}
+h3{font-size:14px;margin:0 0 4px}
+p{margin:0 0 16px}
+.soft{color:var(--soft)}
+.row{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;margin-bottom:20px}
+label{font-size:14px;font-weight:600;line-height:1.3}
+input,select{display:block;margin-top:5px;padding:8px 10px;font:inherit;font-weight:400;color:inherit;background:var(--card);border:1px solid var(--soft);border-radius:6px}
+input[type=range]{width:240px;padding:0;height:38px;accent-color:var(--focus)}
+input[type=number]{width:92px}
+label.check{display:flex;gap:8px;align-items:center;font-weight:400;font-size:15px}
+label.check input{margin:0;width:18px;height:18px;accent-color:var(--focus)}
+button{font:inherit;font-size:15px;padding:8px 14px;border:1px solid var(--soft);border-radius:6px;background:var(--card);color:inherit;cursor:pointer}
+button:hover{border-color:var(--ink)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:16px}
+#status{font-weight:600}
+#results.busy{opacity:.5}
+[hidden]{display:none!important}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:20px 28px}
+.pair>*{min-width:0}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;margin:0 0 14px;padding:0;list-style:none}
+.legend li::before{content:"";display:inline-block;width:12px;height:12px;border-radius:2px;background:var(--key);margin-right:7px;vertical-align:-1px}
+.legend li.stroke::before{width:18px;height:3px;vertical-align:middle}
+svg{display:block;width:100%;overflow:visible}
+svg text{fill:var(--soft);font-size:11px;font-variant-numeric:tabular-nums}
+.cell{cursor:pointer}
+.cell:hover,.cell.on{stroke:var(--ink);stroke-width:1.5}
+.grid{stroke:var(--line)}
+.line{fill:none;stroke-width:2;stroke-linejoin:round}
+.cross{stroke:var(--soft)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 20px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--soft);font-weight:600}
+td.n,th.n{text-align:right}
+tr.on td{background:var(--none)}
+td button{border:0;background:none;padding:0;text-align:left;text-decoration:underline;text-underline-offset:3px}
+#tip{position:fixed;z-index:2;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13px;line-height:1.45;max-width:240px;box-shadow:0 2px 8px #0003;white-space:pre-line}
+pre{overflow:auto;max-height:420px;font-size:13px;line-height:1.45;margin:12px 0 0}
+summary{cursor:pointer}
+@media (max-width:760px){.pair{grid-template-columns:1fr}}
+</style>
+<script type="importmap">
+{"imports":{
+  "@duckdb/duckdb-wasm":"https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.33.1-dev57.0/dist/duckdb-browser.mjs",
+  "apache-arrow":"https://cdn.jsdelivr.net/npm/apache-arrow@17.0.0/Arrow.dom.mjs",
+  "tslib":"https://cdn.jsdelivr.net/npm/tslib@2.8.1/tslib.es6.mjs",
+  "flatbuffers":"https://cdn.jsdelivr.net/npm/flatbuffers@24.12.23/mjs/flatbuffers.js"
+}}
+</script>
+</head>
+<body>
+<main>
+  <h1>What went wrong in the city?</h1>
+  <p class="soft">An invented city reports its power, water, traffic and help calls every hour for eight weeks. Six things go wrong along the way. SQL running in this page looks for them without being told.</p>
+  <div class="row">
+    <label>City number<input id="city" type="number" min="1" max="999999" step="1" value="1"></label>
+    <button id="next" type="button">Another city</button>
+    <label><span>Report at strength <output id="barValue">5</output> and above</span><input id="bar" type="range" min="3.5" max="10" step="0.5" value="5"></label>
+    <label class="check"><input id="reveal" type="checkbox">Show what really happened</label>
+  </div>
+  <p id="status" role="status">Starting the database. The first visit downloads up to 35 MB…</p>
+  <div id="results" hidden>
+    <section class="card">
+      <h2>Every day in every place</h2>
+      <ul class="legend">
+        <li style="--key:var(--low)">Reported, mostly below usual</li><li style="--key:var(--lo)">A bit low</li>
+        <li style="--key:var(--none)">Normal</li>
+        <li style="--key:var(--hi)">A bit high</li><li style="--key:var(--high)">Reported, mostly above usual</li>
+      </ul>
+      <div class="pair" id="maps"></div>
+    </section>
+    <section class="card">
+      <h2 id="count"></h2>
+      <p id="missed" class="soft" hidden></p>
+      <div class="scroll"><table>
+        <thead><tr><th>Where</th><th>When</th><th class="n">Hours</th><th>Compared with usual</th><th class="n">Strength</th><th id="truthHead" hidden>What really happened</th></tr></thead>
+        <tbody id="events"></tbody></table></div>
+    </section>
+    <section class="card">
+      <h2 id="detailTitle"></h2>
+      <ul class="legend"><li class="stroke" style="--key:var(--actual)">What was measured</li><li class="stroke" style="--key:var(--usual)">What was expected</li><li style="--key:var(--span)">Reported hours</li></ul>
+      <div class="pair" id="charts"></div>
+    </section>
+    <section class="card">
+      <h2>Cause some trouble</h2>
+      <p class="soft">Change some readings yourself and see whether the SQL notices.</p>
+      <form id="trouble" class="row" style="margin:0">
+        <label>Measure<select name="measure"></select></label>
+        <label>District<select name="district"></select></label>
+        <label>Starting<input name="start" type="datetime-local" step="3600" min="2026-09-07T00:00" max="2026-11-01T23:00" value="2026-10-01T10:00" required></label>
+        <label>For hours<input name="hours" type="number" min="1" max="336" value="6" required></label>
+        <label>Change by %<input name="change" type="number" min="-100" max="1000" value="-30" required></label>
+        <button>Change the readings</button>
+      </form>
+    </section>
+    <details class="card"><summary>Read the SQL that finds them</summary><pre id="sql" tabindex="0"></pre></details>
+  </div>
+  <div id="tip" hidden></div>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id);
+const DAY = 864e5, HOUR = 36e5, START = Date.UTC(2026, 8, 7), DAYS = 56;
+const when = (ms, options) => new Date(ms).toLocaleString("en-GB", { timeZone: "UTC", ...options });
+const dayName = ms => when(ms, { weekday: "short", day: "numeric", month: "short" });
+const dayHour = ms => `${dayName(ms)}, ${when(ms, { hour: "2-digit", minute: "2-digit" })}`;
+const number = n => n.toLocaleString("en-GB", { maximumFractionDigits: n < 100 ? 1 : 0 });
+let connection, generateSql, detectSql, measures, places, events, chosen;
+
+const rows = async (sql, ...values) => {
+  if (!values.length) return (await connection.query(sql)).toArray().map(r => r.toJSON());
+  const statement = await connection.prepare(sql);
+  try { return (await statement.query(...values)).toArray().map(r => r.toJSON()); }
+  finally { await statement.close(); }
+};
+
+function el(tag, attributes = {}, text) {
+  const node = ["svg", "path", "rect", "line", "text"].includes(tag)
+    ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function showTip(event, text) {
+  const tip = $("tip");
+  tip.textContent = text;
+  tip.hidden = false;
+  const box = tip.getBoundingClientRect();
+  tip.style.left = `${Math.max(4, Math.min(event.clientX + 14, innerWidth - box.width - 4))}px`;
+  tip.style.top = `${event.clientY + 18 + box.height > innerHeight ? event.clientY - box.height - 12 : event.clientY + 18}px`;
+}
+const hideTip = () => { $("tip").hidden = true; };
+
+// Runs one job at a time, so that quick clicks can't mix two cities.
+let queue = Promise.resolve();
+function work(message, job) {
+  queue = queue.then(async () => {
+    $("status").hidden = false;
+    $("status").textContent = message;
+    $("results").classList.add("busy");
+    try { await job(); $("status").hidden = true; }
+    catch (error) { console.error(error); $("status").textContent = `That didn't work: ${error.message}`; }
+    $("results").classList.remove("busy");
+  });
+  return queue;
+}
+
+async function build() {
+  await connection.query(`SET VARIABLE first_city = ${readCity()}; SET VARIABLE cities = 1;`);
+  await connection.query(generateSql);
+  await detect();
+}
+async function detect() {
+  await connection.query(`SET VARIABLE threshold = ${Number($("bar").value)};`);
+  await connection.query(detectSql);
+  await show();
+}
+const readCity = () => Math.max(1, Math.min(999999, Math.floor(Number($("city").value)) || 1));
+
+async function show() {
+  measures ??= await rows("SELECT measure, unit FROM measures");
+  places ??= [...(await rows("SELECT district FROM districts")).map(r => r.district), "Whole city"];
+  events = await rows(`
+    SELECT e.district, epoch_ms(e.starts)::DOUBLE AS starts, epoch_ms(e.ends)::DOUBLE AS ends, main_measure, what, strength,
+           (SELECT string_agg(DISTINCT t.kind, ', ') FROM true_events t
+            WHERE t.district = e.district AND t.starts < e.ends AND t.ends > e.starts) AS truth
+    FROM events e ORDER BY strength DESC`);
+  const missed = await rows(`
+    SELECT kind, district, epoch_ms(starts)::DOUBLE AS starts FROM true_events t
+    WHERE NOT EXISTS (FROM events e WHERE t.district = e.district AND t.starts < e.ends AND t.ends > e.starts)
+    ORDER BY starts`);
+  const days = await rows(`
+    SELECT s.measure, s.district, (date_diff('hour', TIMESTAMP '2026-09-07', s.hour) // 24)::INTEGER AS day,
+           arg_max(CASE WHEN abs(sudden) >= abs(slow) THEN sudden ELSE slow END, greatest(abs(sudden), abs(slow)))::DOUBLE AS score,
+           coalesce(bool_or(i.starts IS NOT NULL), false) AS reported,
+           coalesce(sum(s.value - s.expected) FILTER (WHERE i.starts IS NOT NULL), 0)::DOUBLE AS reported_change
+    FROM scored s LEFT JOIN incidents i
+      ON i.district = s.district AND i.measure = s.measure AND s.hour >= i.starts AND s.hour < i.ends
+    GROUP BY ALL`);
+
+  drawMaps(days);
+  $("missed").textContent = missed.length
+    ? `Missed: ${missed.map(m => `${m.kind.toLowerCase()} in ${placeName(m.district)}, ${dayName(m.starts)}`).join("; ")}.`
+    : "Nothing that really happened was missed.";
+  $("count").textContent = events.length === 1 ? "1 thing stood out" : `${events.length} things stood out`;
+  $("events").replaceChildren(...events.map(e => {
+    const row = el("tr");
+    const where = el("td"), open = el("button", { type: "button" }, e.district);
+    open.onclick = () => choose(e.district, e.starts, e.ends);
+    where.append(open);
+    row.append(where, el("td", {}, dayHour(e.starts)), el("td", { class: "n" }, Math.round((e.ends - e.starts) / HOUR)),
+      el("td", {}, e.what), el("td", { class: "n" }, e.strength.toFixed(1)),
+      el("td", { class: "truth" }, e.truth ?? "Nothing. False alarm."));
+    return row;
+  }));
+  revealTruth();
+  $("results").hidden = false;
+  const keep = chosen && events.find(e => e.district === chosen.place && e.starts < chosen.to && e.ends > chosen.from);
+  const first = keep ?? (chosen ? null : events[0]);
+  if (first) await choose(first.district, first.starts, first.ends);
+  else if (chosen) await choose(chosen.place, chosen.from, chosen.to);
+  else await choose("Whole city", START, START + DAY);
+}
+const placeName = place => place === "Whole city" ? "the whole city" : place;
+
+function revealTruth() {
+  const on = $("reveal").checked;
+  $("truthHead").hidden = $("missed").hidden = !on;
+  for (const cell of document.querySelectorAll(".truth")) cell.hidden = !on;
+}
+
+function drawMaps(days) {
+  const left = 66, width = 440, size = (width - left) / DAYS, tall = 17;
+  $("maps").replaceChildren(...measures.map(({ measure }) => {
+    const box = el("div");
+    const svg = el("svg", { viewBox: `0 0 ${width} ${places.length * tall + 18}`, role: "img",
+      "aria-label": `${measure}: how unusual each day was in each place. The table below lists what was reported.` });
+    places.forEach((place, i) => svg.append(el("text", { x: left - 6, y: i * tall + 12, "text-anchor": "end" }, place)));
+    for (let day = 0; day < DAYS; day += 14)
+      svg.append(el("text", { x: left + day * size, y: places.length * tall + 13 }, when(START + day * DAY, { day: "numeric", month: "short" })));
+    for (const d of days.filter(d => d.measure === measure)) {
+      const sign = d.reported ? d.reported_change : d.score;
+      const colour = d.reported ? (sign < 0 ? "--low" : "--high") : Math.abs(d.score) < 4 ? "--none" : sign < 0 ? "--lo" : "--hi";
+      const cell = el("rect", { class: "cell", x: left + d.day * size, y: places.indexOf(d.district) * tall + 1,
+        width: size - 1, height: tall - 2, rx: 1, style: `fill:var(${colour})`, "data-place": d.district, "data-day": d.day });
+      const from = START + d.day * DAY;
+      cell.onpointermove = event => showTip(event, `${d.reported ? "Reported" : Math.abs(d.score) < 4 ? "Normal" : "Not quite reported"}\n${d.district}, ${dayName(from)}\nStrongest score ${d.score.toFixed(1)}`);
+      cell.onpointerleave = hideTip;
+      cell.onclick = () => choose(d.district, from, from + DAY);
+      svg.append(cell);
+    }
+    box.append(el("h3", {}, measure), svg);
+    return box;
+  }));
+}
+
+async function choose(place, from, to) {
+  chosen = { place, from, to };
+  const around = Math.max(36 * HOUR, (72 * HOUR - (to - from)) / 2);
+  const data = await rows(`
+    SELECT s.measure, epoch_ms(s.hour)::DOUBLE AS t, s.value::DOUBLE AS value, s.expected::DOUBLE AS expected, (i.starts IS NOT NULL) AS reported
+    FROM scored s LEFT JOIN incidents i
+      ON i.district = s.district AND i.measure = s.measure AND s.hour >= i.starts AND s.hour < i.ends
+    WHERE s.district = ? AND epoch_ms(s.hour) BETWEEN ? AND ? ORDER BY s.hour`, place, from - around, to + around);
+  if (chosen.place !== place || chosen.from !== from) return;  // another click got there first
+  $("detailTitle").textContent = `${place}, around ${dayName(from)}`;
+  for (const cell of document.querySelectorAll(".cell"))
+    cell.classList.toggle("on", cell.dataset.place === place && START + cell.dataset.day * DAY < to && START + (+cell.dataset.day + 1) * DAY > from);
+  events.forEach((e, i) => $("events").rows[i].classList.toggle("on", e.district === place && e.starts < to && e.ends > from));
+  $("charts").replaceChildren(...measures.map(m => drawChart(m, data.filter(d => d.measure === m.measure))));
+}
+
+function drawChart({ measure, unit }, data) {
+  const box = el("div");
+  box.append(el("h3", {}, `${measure} (${unit} an hour)`));
+  if (!data.length) { box.append(el("p", { class: "soft" }, "No readings here.")); return box; }
+  const width = 440, height = 170, left = 44, bottom = 20;
+  const first = data[0].t, last = data.at(-1).t;
+  const most = Math.max(...data.map(d => Math.max(d.value, d.expected)), 1);
+  const power = 10 ** Math.floor(Math.log10(most / 2)), step = [1, 2, 5, 10].map(n => n * power).find(s => most / s <= 4);
+  const top = Math.ceil(most / step) * step;
+  const x = t => left + (t - first) / (last - first) * (width - left - 4);
+  const y = v => height - bottom - v / top * (height - bottom - 8);
+  const svg = el("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", tabindex: 0,
+    "aria-label": `${measure} measured and expected, hour by hour. Use the left and right arrow keys to read each hour.` });
+  for (const d of data) if (d.reported)
+    svg.append(el("rect", { x: x(d.t - HOUR / 2), y: 8, width: x(first + HOUR) - x(first), height: height - bottom - 8, "shape-rendering": "crispEdges", style: "fill:var(--span)" }));
+  for (let v = 0; v <= top + step / 2; v += step)
+    svg.append(el("line", { class: "grid", x1: left, x2: width - 4, y1: y(v), y2: y(v) }), el("text", { x: left - 6, y: y(v) + 4, "text-anchor": "end" }, number(v)));
+  const midnights = data.filter(d => d.t % DAY === 0), every = Math.ceil(midnights.length / 5);
+  midnights.forEach((d, i) => { if (i % every === 0 && x(d.t) < width - 30) svg.append(el("text", { x: x(d.t), y: height - 4 }, when(d.t, { day: "numeric", month: "short" }))); });
+  const path = key => data.map((d, i) => `${i ? "L" : "M"}${x(d.t).toFixed(1)},${y(d[key]).toFixed(1)}`).join("");
+  svg.append(el("path", { class: "line", d: path("expected"), style: "stroke:var(--usual)" }), el("path", { class: "line", d: path("value"), style: "stroke:var(--actual)" }));
+  const cross = el("line", { class: "cross", y1: 8, y2: height - bottom, visibility: "hidden" });
+  svg.append(cross);
+  let at = Math.floor(data.length / 2);
+  const read = (i, event) => {
+    at = Math.max(0, Math.min(data.length - 1, i));
+    const d = data[at];
+    cross.setAttribute("x1", x(d.t)); cross.setAttribute("x2", x(d.t)); cross.setAttribute("visibility", "visible");
+    showTip(event, `${number(d.value)} measured\n${number(d.expected)} expected\n${dayHour(d.t)}`);
+  };
+  const stop = () => { cross.setAttribute("visibility", "hidden"); hideTip(); };
+  const place = () => { const r = svg.getBoundingClientRect(); return { clientX: r.left + x(data[at].t) / width * r.width, clientY: r.top + r.height / 3 }; };
+  svg.onpointermove = event => {
+    const r = svg.getBoundingClientRect();
+    const t = first + ((event.clientX - r.left) / r.width * width - left) / (width - left - 4) * (last - first);
+    read(data.reduce((best, d, i) => Math.abs(d.t - t) < Math.abs(data[best].t - t) ? i : best, 0), event);
+  };
+  svg.onpointerleave = svg.onblur = stop;
+  svg.onkeydown = event => {
+    const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (!move) return;
+    event.preventDefault();
+    at = Math.max(0, Math.min(data.length - 1, at + move));
+    read(at, place());
+  };
+  box.append(svg);
+  return box;
+}
+
+const newCity = () => { $("city").value = readCity(); chosen = null; return work(`Building city ${readCity()}…`, build); };
+$("city").onchange = newCity;
+$("next").onclick = () => { $("city").value = readCity() % 999999 + 1; newCity(); };
+$("bar").oninput = () => { $("barValue").textContent = $("bar").value; };
+$("bar").onchange = () => work("Looking again…", detect);
+$("reveal").onchange = revealTruth;
+$("trouble").onsubmit = event => {
+  event.preventDefault();
+  const f = Object.fromEntries(new FormData(event.target));
+  const from = Math.floor(Date.parse(`${f.start}Z`) / HOUR) * HOUR, to = Math.min(from + f.hours * HOUR, START + DAYS * DAY);
+  work("Changing the readings and looking again…", async () => {
+    await rows(`UPDATE readings SET value = round(value * ?, CASE WHEN measure IN ('Traffic', 'Help calls') THEN 0 ELSE 1 END)
+                WHERE measure = ? AND district = ? AND epoch_ms(hour) >= ? AND epoch_ms(hour) < ?`, 1 + f.change / 100, f.measure, f.district, from, to);
+    await rows("INSERT INTO true_events SELECT any_value(city), 'Your change', ?, make_timestamp_ms(?::BIGINT), make_timestamp_ms(?::BIGINT) FROM cities", f.district, from, to);
+    chosen = { place: f.district, from, to };
+    $("reveal").checked = true;
+    await detect();
+  }).then(() => $("detailTitle").scrollIntoView({ behavior: "smooth", block: "start" }));
+};
+
+try {
+  const load = async file => {
+    const response = await fetch(file);
+    if (!response.ok) throw new Error(`could not load ${file}`);
+    return response.text();
+  };
+  [generateSql, detectSql] = await Promise.all([load("generate.sql"), load("detect.sql")]);
+  $("sql").textContent = detectSql;
+  const duckdb = await import("@duckdb/duckdb-wasm");
+  const bundle = await duckdb.selectBundle(duckdb.getJsDelivrBundles());
+  const worker = await duckdb.createWorker(bundle.mainWorker);
+  const db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), worker);
+  await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+  connection = await db.connect();
+  await newCity();
+  const form = $("trouble");
+  form.measure.append(...measures.map(m => el("option", {}, m.measure)));
+  form.district.append(...places.slice(0, -1).map(p => el("option", {}, p)));
+} catch (error) {
+  console.error(error);
+  $("status").textContent = `The database didn't start: ${error.message}. The page needs an internet connection and a local server (see the README).`;
+}
+</script>
+</body>
+</html>

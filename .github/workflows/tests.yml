@@ -37,3 +37,18 @@ jobs:
           node-version: "24"
       - run: npm test
       - run: npm run evaluate
+
+  city-anomalies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: city-anomalies
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install duckdb-cli==2.0.1
+      - run: duckdb -bail -f tests.sql
+      - run: duckdb -bail -cmd "SET VARIABLE cities = 20" -f generate.sql -f detect.sql -f evaluate.sql
