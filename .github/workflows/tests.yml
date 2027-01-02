@@ -98,3 +98,31 @@ jobs:
           node-version: "24"
       - run: npm test
       - run: npm run evaluate
+
+  uat-effectiveness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: uat-effectiveness
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: npm test
+      - run: npm run evaluate
+
+  agentic-risk-testing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: agentic-risk-testing
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: npm test
+      - run: npm run evaluate

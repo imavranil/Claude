@@ -1,0 +1,12 @@
+{
+  "name": "agentic-risk-testing",
+  "version": "1.0.0",
+  "description": "Risk-based testing for AI agents whose behavior varies from run to run",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "demo": "node cli.js skip",
+    "evaluate": "node cli.js --evaluate"
+  }
+}

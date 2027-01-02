@@ -1,0 +1,12 @@
+{
+  "name": "uat-effectiveness",
+  "version": "1.0.0",
+  "description": "Measures how well user acceptance testing stops defects reaching production",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "demo": "node cli.js",
+    "evaluate": "node cli.js --evaluate"
+  }
+}

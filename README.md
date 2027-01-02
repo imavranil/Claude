@@ -15,3 +15,5 @@ JavaScript projects about testing in healthcare, government and AI.
 |---|---|
 | [edi-claims-pipeline](edi-claims-pipeline) | Checks HIPAA X12 claim and payment files in five stages and rejects only what is wrong |
 | [migration-integrity](migration-integrity) | Simulates a five-year correctional records migration and shows which checks notice which bugs |
+| [uat-effectiveness](uat-effectiveness) | Measures how many defects get past user acceptance testing and compares projects fairly |
+| [agentic-risk-testing](agentic-risk-testing) | Repeats tests of a simulated AI agent as often as the risk demands, because one good run proves little |

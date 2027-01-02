@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UAT effectiveness</title>
+<style>
+:root{--ink:#1d2733;--paper:#f5f6f8;--line:#cbd2da;--mute:#566372;--bar:#4a5b70;--bad:#a5321f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:26px 24px 60px}
+h1{font-size:30px;line-height:1.2;margin:0 0 4px;letter-spacing:-.02em}
+h2{font-size:17px;margin:0 0 6px}
+p{margin:0 0 14px;max-width:80ch}
+.controls{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;margin-bottom:14px}
+.controls label{display:flex;gap:8px;align-items:center;cursor:pointer;min-width:0;max-width:100%}
+fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:4px 18px}
+input[type=radio],input[type=checkbox]{width:17px;height:17px;margin:0;accent-color:var(--ink)}
+input[type=range]{width:170px;accent-color:var(--ink)}
+select,button{font:inherit;padding:6px 10px;border:1px solid var(--ink);border-radius:5px;background:#fff;color:inherit;min-width:0;max-width:100%}
+button{cursor:pointer}
+.answer{font-size:23px;font-weight:700;line-height:1.3;margin-bottom:4px;max-width:none}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 36px;margin-top:18px}
+@media(max-width:800px){.cols{grid-template-columns:minmax(0,1fr)}}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;margin-bottom:6px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;flex:none}
+svg{display:block;width:100%;height:auto;overflow:visible;font-size:12px}
+svg text{fill:var(--mute)}
+#tip{font-size:14px;color:var(--mute);min-height:21px;margin:4px 0 0}
+.row{display:grid;grid-template-columns:150px minmax(0,1fr) 112px;gap:12px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line);font-size:15px}
+.row small{display:block;color:var(--mute);font-size:13px;line-height:1.3}
+.row.head{font-size:13px;color:var(--mute);padding:0 0 3px}
+.row .n{text-align:right;font-variant-numeric:tabular-nums}
+.row.off{color:var(--mute)}
+.axis{display:flex;justify-content:space-between}
+.track{position:relative;height:18px;background:linear-gradient(90deg,#fff0 calc(50% - 1px),var(--line) 50%,#fff0 calc(50% + 1px)),#e9edf1;border-radius:3px}
+.track i{position:absolute;top:8px;height:3px;border-radius:2px}
+.track b{position:absolute;top:3px;width:12px;height:12px;margin-left:-6px;border-radius:50%;box-shadow:0 0 0 2px #fff}
+#problems{color:var(--bad)}
+@media(max-width:430px){.row{grid-template-columns:118px minmax(0,1fr) 84px;gap:8px;font-size:14px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>How many defects get past user testing?</h1>
+  <p><span id="source"></span> You can load your own defect list. It stays on this page and is never uploaded.</p>
+  <div class="controls">
+    <label>Measure <select id="measure"></select></label>
+    <label><input type="checkbox" id="weighted"> Weight by severity</label>
+    <input type="file" id="file" aria-label="Defect list" accept=".csv,text/csv" hidden>
+    <button id="load" type="button">Load a CSV</button>
+    <button id="sample" type="button">Save the sample CSV</button>
+  </div>
+  <div class="controls">
+    <fieldset aria-label="Production defects to count">
+      <label><input type="radio" name="mode" value="all" checked> Everything found so far</label>
+      <label><input type="radio" name="mode" value="same"> Same number of days for every project</label>
+    </fieldset>
+    <label id="slide">First <input type="range" id="days" min="10" step="5"> <span id="daysText"></span></label>
+  </div>
+  <p id="problems" role="alert"></p>
+  <p class="answer" id="answer" role="status"></p>
+  <p id="detail"></p>
+  <div class="cols">
+    <section aria-labelledby="h-curve">
+      <h2 id="h-curve">It grows the longer you watch</h2>
+      <div class="key" id="key"></div>
+      <div id="chart"></div>
+      <p id="tip">Point at a line to see its project.</p>
+      <h2 style="margin-top:18px">What each phase caught</h2>
+      <div id="phases"></div>
+    </section>
+    <section aria-labelledby="h-projects">
+      <h2 id="h-projects">Each project, with its 95% interval</h2>
+      <div id="projects"></div>
+      <p id="aside" style="margin-top:10px"></p>
+    </section>
+  </div>
+</main>
+<script type="module">
+import { analyse, comparePractices, measure, MEASURES, PHASES, readDefects, within } from "./defects.js";
+import { random, sampleProjects, toCsv } from "./sample.js";
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const svg = (tag, attrs, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text != null) e.textContent = text; return e; };
+const pct = (x) => `${Math.round(100 * x)}%`;
+const COLORS = ["#1f6fc4", "#c2571a", "#12805c", "#8a4fb0"], OTHER = "#6b7682";
+for (const [id, name] of Object.entries(MEASURES)) $("measure").append(new Option(name, id));
+$("measure").value = "escape";
+
+let data, curves, color;
+function use(loaded, own) {
+  data = loaded; curves = new Map();
+  const practices = [...new Set(data.projects.map((p) => p.practice))];
+  color = (practice) => COLORS[practices.indexOf(practice)] ?? OTHER;
+  const watched = data.projects.map((p) => p.watched ?? 0), longest = Math.max(...watched);
+  $("days").max = Math.max(15, longest); $("days").value = Math.min(90, longest);
+  $("source").textContent = own ? "This is your file." : "All projects and defects here are invented, and both testing practices were made equally good.";
+  $("problems").textContent = data.problems.length
+    ? `${data.problems.length} of ${data.rows} rows were left out. ${data.problems.slice(0, 3).map((p) => `Line ${p.line}: ${p.why}.`).join(" ")}` : "";
+  $("key").replaceChildren(...practices.slice(0, 4).map((p) => keyItem(p, color(p))), ...(practices.length > 4 ? [keyItem("Other practices", OTHER)] : []));
+  show();
+}
+function keyItem(text, c) { const s = el("span"), d = el("span", null, "dot"); d.style.background = c; s.append(d, text); return s; }
+
+function row(name, note, s, c, count) {
+  const r = el("div", null, "row"), label = el("div", name), track = el("div", null, "track"), n = el("div", null, "n");
+  if (note) label.append(el("small", note));
+  if (!Number.isNaN(s.p)) {
+    const line = el("i"), dot = el("b");
+    line.style.cssText = `left:${100 * s.lo}%;width:${100 * (s.hi - s.lo)}%;background:${c}`; dot.style.cssText = `left:${100 * s.p}%;background:${c}`;
+    track.append(line, dot); n.textContent = pct(s.p);
+    track.title = `${name}: ${pct(s.p)}, interval ${pct(s.lo)} to ${pct(s.hi)}`;
+  } else n.textContent = "none";
+  n.append(el("small", count)); r.append(label, track, n); return r;
+}
+const head = (a, c) => { const r = el("div", null, "row head"), x = el("div", null, "axis"); x.append(el("span", "0%"), el("span", "50%"), el("span", "100%")); r.append(el("span", a), x, el("span", c, "n")); return r; };
+
+function curve(p, name, weighted) {
+  const id = [p.name, name, weighted].join("|");
+  if (!curves.has(id)) {
+    const points = [], step = Math.max(1, Math.ceil(p.watched / 100));
+    for (let d = 0; ; d = Math.min(p.watched, d + step)) {
+      const m = measure(within(p.defects, d))[name], v = weighted ? m.weighted.p : m.p;
+      if (!Number.isNaN(v)) points.push([d, v]);
+      if (d >= p.watched) break;
+    }
+    curves.set(id, points);
+  }
+  return curves.get(id);
+}
+
+function draw(window, name, weighted) {
+  const W = $("chart").clientWidth || 540, H = Math.max(230, Math.min(300, W * 0.56)), L = 40, B = 34, T = 8, R = 8;
+  const list = data.projects.filter((p) => p.watched !== null);
+  const end = Math.max(1, ...list.map((p) => p.watched)), lines = list.map((p) => [p, curve(p, name, weighted)]);
+  const top = Math.min(1, Math.ceil(5 * Math.max(0.2, ...lines.flatMap(([, c]) => c.map((q) => q[1])))) / 5);
+  const x = (d) => L + (d / end) * (W - L - R), y = (v) => T + (1 - v / top) * (H - T - B);
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Measured value for each project against days since go-live. The table beside it has the same values." });
+  for (let v = 0; v <= top + 1e-9; v += 0.2) s.append(svg("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "#dbe0e6" }), svg("text", { x: L - 7, y: y(v) + 4, "text-anchor": "end" }, pct(v)));
+  const gap = [10, 30, 50, 100, 200, 500, 1000].find((g) => end / g <= 7) ?? 2000;
+  for (let d = 0; d <= end; d += gap) s.append(svg("text", { x: x(d), y: H - B + 17, "text-anchor": "middle" }, d));
+  s.append(svg("text", { x: (L + W - R) / 2, y: H - 2, "text-anchor": "middle" }, "Days since go-live"));
+  if (window !== null) {
+    s.append(svg("rect", { x: x(window), y: T, width: Math.max(0, W - R - x(window)), height: H - T - B, fill: "#e3e7ec", opacity: 0.75 }));
+    s.append(svg("line", { x1: x(window), x2: x(window), y1: T, y2: H - B, stroke: "#1d2733", "stroke-width": 1.5 }));
+  }
+  for (const [p, c] of lines) if (c.length) {
+    const path = c.map(([d, v], i) => `${i ? `H${x(d).toFixed(1)}V` : `M${x(d).toFixed(1)} `}${y(v).toFixed(1)}`).join("");
+    const last = c.at(-1), g = svg("g", {}), line = svg("path", { d: path, fill: "none", stroke: color(p.practice), "stroke-width": 2, "stroke-linejoin": "round" });
+    g.append(line, svg("circle", { cx: x(last[0]), cy: y(last[1]), r: 4, fill: color(p.practice), stroke: "#fff", "stroke-width": 2 }), svg("path", { d: path, fill: "none", stroke: "transparent", "stroke-width": 16 }));
+    g.onpointerenter = () => { line.setAttribute("stroke-width", 4); $("tip").textContent = `${p.name} (${p.practice}): ${pct(last[1])} after ${p.watched} days`; };
+    g.onpointerleave = () => line.setAttribute("stroke-width", 2);
+    s.append(g);
+  }
+  $("chart").replaceChildren(list.length ? s : el("p", "No go_live dates in this file, so there is nothing to draw."));
+}
+
+function show() {
+  const same = document.querySelector("[name=mode]:checked").value === "same", window = same ? Number($("days").value) : null;
+  const name = $("measure").value, weighted = $("weighted").checked;
+  $("slide").style.visibility = same ? "visible" : "hidden";
+  $("daysText").textContent = `${$("days").value} days`;
+  const { used, setAside, total } = analyse(data.projects, { window });
+  const pick = (m) => (weighted ? m.weighted : m);
+  const { rows, test } = comparePractices(used, name, { weighted, rnd: random(1) });
+  $("answer").textContent = rows.length > 1 ? rows.map((r) => `${r.practice}: ${pct(r.mean)}`).join(", ")
+    : Number.isNaN(pick(total[name]).p) ? "Nothing to measure yet" : `${pct(pick(total[name]).p)} ${name === "escape" ? "got past UAT" : "reached production"}`;
+  const what = (name === "escape" ? "Of the defects that reached UAT, the average share it missed" : "Of all defects, the average share first found in production") + (weighted ? ", weighted by severity" : "");
+  $("detail").textContent = (rows.length > 1 ? `${what}. Shuffling the practice labels gives a gap this big ${test.p < 0.01 ? "less than 1%" : pct(test.p)} of the time. ` : "")
+    + (same ? "Every project here gets the same number of days, so the comparison is fairer. It still can't show that the practice is the cause."
+      : "Projects watched for longer have had more time for defects to appear, so this comparison can mislead.");
+  draw(window, name, weighted);
+  const sorted = [...used].sort((a, b) => a.practice.localeCompare(b.practice) || a.name.localeCompare(b.name));
+  $("projects").replaceChildren(head("Project", "Defects"), ...sorted.map((p) => row(p.name, p.watched === null ? "No go-live date" : `Watched ${p.watched} days`, pick(p[name]), color(p.practice), `${p[name].k} of ${p[name].n}`)));
+  $("aside").textContent = [setAside.length ? `Set aside because they can't be counted over ${window} days: ${setAside.map((p) => p.name).join(", ")}.` : "", ...data.notes].filter(Boolean).join(" ");
+  $("phases").replaceChildren(head("Phase", "Found here"), ...total.removal.map((r) => row(PHASES[r.phase], null, pick(r), "#4a5b70", `${r.k} of ${r.n}`)));
+}
+
+document.querySelectorAll("select,[name=mode],#weighted,#days").forEach((i) => { i.oninput = show; });
+addEventListener("resize", show);
+$("load").onclick = () => $("file").click();
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  if (!file) return;
+  try { use(readDefects(await file.text()), true); } catch (e) { $("problems").textContent = `${file.name} was not loaded. ${e.message}`; }
+  $("file").value = "";
+};
+$("sample").onclick = () => {
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([toCsv(sampleProjects())], { type: "text/csv" })); a.download = "sample.csv"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+use(readDefects(toCsv(sampleProjects())), false);
+</script>
+</body>
+</html>

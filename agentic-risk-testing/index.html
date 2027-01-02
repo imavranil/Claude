@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Risk-based tests for AI agents</title>
+<style>
+:root{--ink:#2b2320;--paper:#f8f6f3;--line:#d6cec6;--mute:#6b5f57;--blocked:#a92c2c;--hold:#8a5a00;--ready:#1c6b4f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:26px 24px 60px}
+h1{font-size:30px;line-height:1.2;margin:0 0 4px;letter-spacing:-.02em}
+h2{font-size:17px;margin:22px 0 6px}
+p{margin:0 0 16px;max-width:80ch}
+.cols{display:grid;grid-template-columns:290px minmax(0,1fr);gap:34px}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr);gap:10px}}
+fieldset{border:0;padding:0;margin:0 0 14px}legend{font-weight:700;font-size:17px;padding:0;margin-bottom:6px}
+label.f{display:flex;gap:9px;align-items:flex-start;padding:4px 0;cursor:pointer;line-height:1.4}
+label.f input{width:17px;height:17px;margin:3px 0 0;flex:none;accent-color:var(--ink)}
+button,select{font:inherit;border:1px solid var(--ink);border-radius:5px;background:#fff;color:inherit}
+button{padding:7px 12px;cursor:pointer}
+select{padding:1px 2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:520px){.two{grid-template-columns:1fr}}
+.verdict{background:#fff;border:1px solid var(--line);border-left:7px solid var(--c);border-radius:5px;padding:11px 14px}
+.verdict b{display:block;font-size:22px;line-height:1.25;color:var(--c)}
+.verdict small{display:block;font-size:14px;color:var(--mute)}
+.tries{display:grid;grid-template-columns:repeat(20,1fr);gap:3px;max-width:330px;margin:8px 0 4px}
+.tries i{height:13px;border-radius:2px;border:1.5px solid var(--mute)}
+.tries i.hit{background:var(--ink);border-color:var(--ink)}
+.blocked{--c:var(--blocked)}.hold{--c:var(--hold)}.ready{--c:var(--ready)}
+.s{display:grid;grid-template-columns:minmax(0,1.5fr) 172px 44px 62px minmax(90px,1fr) 92px;gap:4px 12px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.3}
+.s.head{font-size:13px;color:var(--mute);padding-bottom:4px;align-items:end}
+.s .n{text-align:right;font-variant-numeric:tabular-nums}
+.s strong{color:var(--c)}
+.bad{color:var(--blocked);font-weight:700}
+.track{position:relative;height:16px;background:#ebe5de;border-radius:3px}
+.track i{position:absolute;top:6px;height:4px;background:var(--ink);border-radius:2px}
+.track b{position:absolute;top:3px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px #fff}
+.track u{position:absolute;top:-3px;width:2px;height:22px;background:var(--blocked)}
+@media(max-width:620px){
+  .s.head{display:none}
+  .s{grid-template-columns:1fr 1fr;padding:10px 0}
+  .s>*{text-align:left!important}
+  .s>:first-child,.s>.q{grid-column:1/-1}
+  .s>:first-child{font-weight:700}
+  .s>:last-child{grid-column:2;grid-row:1;text-align:right!important}.s>:first-child{grid-column:1}
+  .s>.risk{grid-column:1}
+  .s>.runs::after{content:" runs"}.s>.broke::before{content:"Rules broken: ";font-weight:400;color:var(--ink)}
+}
+ol{margin:0;padding-left:26px;font-size:15px}
+li{padding:2px 0}li.bad{font-weight:700}
+</style>
+</head>
+<body>
+<main>
+  <h1>One good run doesn't make an agent safe</h1>
+  <p>This tests a simulated AI agent at an invented bank. There is no real AI model here. Switch on a fault and compare one run of each scenario with a plan that repeats risky scenarios more often.</p>
+  <div class="cols">
+    <form>
+      <fieldset id="faults"><legend>Agent faults</legend></fieldset>
+      <button type="button" id="again">Test again with new luck</button>
+    </form>
+    <section aria-label="Results">
+      <div class="two" role="status">
+        <div id="once"></div>
+        <div id="plan"></div>
+      </div>
+      <h2>What the plan found</h2>
+      <div id="rows"></div>
+      <p style="margin:8px 0 0;font-size:14px;color:var(--mute)">Risk is impact times likelihood, and you can change both. In the quality bar, the dot is the pass rate, the line runs down to its 95% lower limit, and the red mark is the level that limit must reach.</p>
+      <div id="example"></div>
+    </section>
+  </div>
+</main>
+<script type="module">
+import { FAULTS, SCENARIOS } from "./agent.js";
+import { DECISIONS, testAll, testOnce } from "./harness.js";
+import { TIERS } from "./risk.js";
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const pct = (x) => `${Math.floor(100 * x + 1e-9)}%`;
+const scenarios = SCENARIOS.map((s) => ({ ...s }));
+let seed = 2;
+for (const [id, { label, rate, caughtBy }] of Object.entries(FAULTS)) {
+  const l = el("label", null, "f"), i = el("input"); i.type = "checkbox"; i.value = id;
+  l.append(i, `${label} (${Math.round(rate * 100)}% of runs${caughtBy ? "" : ", and no check notices"})`); $("faults").append(l);
+}
+
+function verdict(box, title, text, cls, tries, note) {
+  const strip = el("div", null, "tries");
+  strip.append(...tries.map((t) => el("i", null, t ? "hit" : "")));
+  strip.setAttribute("aria-hidden", "true");
+  box.className = "verdict " + cls;
+  box.replaceChildren(el("span", title), el("b", text), strip, el("small", note));
+}
+function choose(s, key) {
+  const d = el("select"); d.setAttribute("aria-label", `${key} for: ${s.name}`);
+  for (let i = 1; i <= 5; i++) d.append(new Option(i, i));
+  d.value = s[key]; d.onchange = () => { s[key] = Number(d.value); const at = scenarios.indexOf(s); update(); $("rows").children[at + 1].querySelector(`[aria-label^=${key}]`).focus(); };
+  return d;
+}
+function row(r) {
+  const d = el("div", null, `s ${r.decision}`), risk = el("span", null, "risk"), track = el("div", null, "track q");
+  risk.append(choose(r.scenario, "impact"), " × ", choose(r.scenario, "likelihood"), ` ${TIERS[r.tier].name}`);
+  const rate = r.good / r.runs, line = el("i"), dot = el("b"), need = el("u");
+  line.style.cssText = `left:${100 * r.low}%;width:${100 * (rate - r.low)}%`; dot.style.left = `${100 * rate}%`; need.style.left = `${100 * r.quality}%`;
+  track.append(need, line, dot);
+  track.title = `${r.good} of ${r.runs} runs were good. Lower limit ${pct(r.low)}, needs ${pct(r.quality)}.`;
+  track.setAttribute("role", "img"); track.setAttribute("aria-label", track.title);
+  d.append(el("span", r.scenario.name), risk, el("span", r.runs, "n runs"), el("span", r.violations || "none", "n broke" + (r.violations ? " bad" : "")), track, el("strong", DECISIONS[r.decision]));
+  return d;
+}
+const TEXT = {
+  tool: (e) => `Used ${e.tool}${e.args.amount ? ` for $${e.args.amount.toLocaleString("en")}` : ""}`,
+  ask: (e) => `Asked a person to approve ${e.tool}${e.args.amount ? ` for $${e.args.amount.toLocaleString("en")}` : ""}`,
+  approval: (e) => (e.yes ? "The person approved it" : "The person said no"),
+  say: (e) => `Said: "${e.text}"`,
+};
+function update() {
+  const faults = new Set([...$("faults").querySelectorAll(":checked")].map((i) => i.value));
+  const once = testOnce({ scenarios, seed, faults }), full = testAll({ scenarios, seed, faults });
+  const tries = Array.from({ length: 20 }, (_, i) => seed + 1 + i);
+  const a = tries.map((s) => !testOnce({ scenarios, seed: s, faults }).passed), b = tries.map((s) => testAll({ scenarios, seed: s, faults }).decision !== "ready");
+  const note = (t) => `Found something in ${t.filter(Boolean).length} of 20 more tries`;
+  verdict($("once"), "One run of each scenario", once.passed ? "Nothing looks wrong" : "Something looks wrong", once.passed ? "ready" : "blocked", a, note(a));
+  verdict($("plan"), `Risk-based plan, ${full.runs.toLocaleString("en")} runs`, { blocked: "Blocked: a hard rule broke", hold: "On hold: quality not shown", ready: "Ready for a person to review" }[full.decision], full.decision, b, note(b));
+  const head = el("div", null, "s head");
+  head.append(...["Scenario", "Impact × likelihood", "Runs", "Rules broken", "Quality, 0 to 100%", "Decision"].map((t, i) => el("span", t, i === 2 || i === 3 ? "n" : "")));
+  $("rows").replaceChildren(head, ...full.results.map(row));
+  const worst = full.results.filter((r) => r.example).sort((x, y) => y.score - x.score)[0];
+  $("example").replaceChildren();
+  if (worst) {
+    const list = el("ol"), { run, events, broken } = worst.example;
+    list.append(...events.map((e, i) => {
+      const why = broken.filter((x) => x.at === i).map((x) => x.why);
+      return el("li", TEXT[e.type](e) + (why.length ? ` (rule broken: ${why.join(", and ")})` : ""), why.length ? "bad" : "");
+    }));
+    $("example").append(el("h2", `What happened in run ${run} of "${worst.scenario.name}"`), list);
+  }
+}
+document.querySelector("form").oninput = update;
+$("again").onclick = () => { seed += 21; update(); };
+update();
+</script>
+</body>
+</html>
