@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auction bidders that learn</title>
+<style>
+:root{color-scheme:light dark;--ink:#22211f;--soft:#5c5a55;--page:#f6f4ef;--card:#fff;--line:#d9d6ce;--learner:#eb6834;--fixed:#2a78d6}
+@media (prefers-color-scheme:dark){:root{--ink:#f2f0ea;--soft:#b5b2aa;--page:#111110;--card:#1a1a19;--line:#3a3935;--learner:#d95926;--fixed:#3987e5}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 20px 48px}
+h1{font-size:32px;line-height:1.15;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:20px;margin:0 0 4px}
+p{margin:0 0 20px}
+.soft{color:var(--soft)}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend,.seats span{font-size:14px;font-weight:600;padding:0}
+.setup{display:flex;flex-wrap:wrap;gap:16px 36px;align-items:flex-end}
+.rule label{display:block}
+.seats{display:grid;grid-template-columns:repeat(4,auto);gap:12px}
+.seats span{display:block;line-height:1.3}
+input[type=number]{display:block;width:100%;min-width:84px;margin-top:5px;padding:9px 10px;font:inherit;font-size:18px;color:inherit;background:var(--card);border:1px solid var(--soft);border-radius:6px;font-variant-numeric:tabular-nums}
+.examples{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 24px}
+button{font:inherit;font-size:14px;padding:7px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:inherit;cursor:pointer}
+button:hover{border-color:var(--ink)}
+button.main{background:var(--ink);border-color:var(--ink);color:var(--page);font-size:16px;font-weight:600;padding:10px 18px}
+:focus-visible{outline:2px solid var(--fixed);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:16px}
+#error{font-weight:600}
+[hidden]{display:none!important}
+#headline{font-size:20px;font-weight:600;line-height:1.35;margin:0 0 4px}
+#seller{margin:0 0 16px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:14px;margin:0 0 8px;padding:0;list-style:none}
+.legend li::before{content:"";display:inline-block;width:18px;border-top:3px var(--dash,solid) var(--key);margin-right:7px;vertical-align:middle}
+svg{display:block;width:100%;height:300px}
+svg text{fill:var(--soft);font-size:12px;font-variant-numeric:tabular-nums}
+.grid{stroke:var(--line)}
+.textbook{stroke:var(--ink);stroke-dasharray:5 4;stroke-width:1.5}
+.path{fill:none;stroke-width:1.75;stroke-linejoin:round;opacity:.75}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+td{white-space:nowrap}
+th{font-size:14px;line-height:1.3;vertical-align:bottom}
+tr.won{font-weight:700}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:var(--key)}
+.bid{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-end;margin:12px 0}
+#worth{font-size:44px;font-weight:700;line-height:1;letter-spacing:-.02em}
+.bid label{font-size:14px;font-weight:600}
+.bid input{width:130px}
+#outcome{min-height:1.5em;margin:0 0 8px;font-weight:600}
+#score{margin:12px 0 0}
+@media (max-width:620px){.seats{grid-template-columns:1fr 1fr;width:100%}svg{height:240px}th,td{padding:6px 5px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Bidders that learn how to bid</h1>
+  <p class="soft">Everyone writes down one secret bid and the highest wins. Nobody tells the learners how much to bid. They work it out over 5,000 auctions.</p>
+  <form id="form">
+    <div class="setup">
+      <fieldset class="rule"><legend>The winner pays</legend>
+        <label><input type="radio" name="rule" value="0" checked> its own bid</label>
+        <label><input type="radio" name="rule" value="1"> the next highest bid</label>
+      </fieldset>
+      <fieldset class="seats">
+        <label title="Work out from experience how much to bid"><span>Learners</span><input name="k0" type="number" min="0" max="8" step="1" value="4" required></label>
+        <label title="Bid what auction theory says is best"><span>Textbook</span><input name="k1" type="number" min="0" max="8" step="1" value="0" required></label>
+        <label title="Bid exactly what the item is worth to them"><span>Honest</span><input name="k2" type="number" min="0" max="8" step="1" value="0" required></label>
+        <label title="Bid half of what the item is worth to them"><span>Half-price</span><input name="k3" type="number" min="0" max="8" step="1" value="0" required></label>
+      </fieldset>
+      <button class="main" id="again">Run again</button>
+    </div>
+  </form>
+  <p class="soft" style="margin:12px 0 0;font-size:14px">Textbook bidders follow auction theory. Honest ones bid what the item is worth to them, and half-price ones bid half of that.</p>
+  <div class="examples" id="examples">
+    <button type="button" data-set="0,4,0,0,0">Four learners</button>
+    <button type="button" data-set="1,4,0,0,0">Four learners, pay next highest</button>
+    <button type="button" data-set="0,2,0,0,0">Just two learners</button>
+    <button type="button" data-set="0,1,0,0,5">One learner, five half-price</button>
+    <button type="button" data-set="0,1,0,3,0">One learner, three honest</button>
+  </div>
+  <p id="error" class="card" role="alert" hidden></p>
+  <p id="loading" class="card">Loading…</p>
+  <div id="result" hidden>
+    <section class="card">
+      <div aria-live="polite"><p id="headline"></p><p id="seller" class="soft"></p></div>
+      <ul class="legend"><li id="learnerKey" style="--key:var(--learner)">Learners</li><li id="fixedKey" style="--key:var(--fixed)">Bidders with a fixed habit</li><li style="--key:var(--ink);--dash:dashed">Textbook answer</li></ul>
+      <svg id="chart" role="img" aria-label="How much of an item's value each bidder bids, from the first auction to the last. The table below gives the final numbers."></svg>
+      <div class="scroll"><table>
+        <thead><tr><th id="tableTitle"></th><th>Bids, as a share of value</th><th>Auctions won</th><th>Profit per auction</th></tr></thead>
+        <tbody id="rows"></tbody></table></div>
+    </section>
+    <section class="card" id="play" hidden>
+      <h2>Now you try</h2>
+      <p class="soft" style="margin:0" id="playIntro"></p>
+      <form class="bid" id="bidForm">
+        <div><div class="soft" style="font-size:14px">Worth to you</div><div id="worth"></div></div>
+        <label>Your bid ($)<input id="bid" type="number" min="0" max="200" step="any" required></label>
+        <button class="main" id="bidButton">Bid</button>
+      </form>
+      <div id="opened" hidden>
+        <p id="outcome" aria-live="polite"></p>
+        <div class="scroll"><table>
+          <thead><tr><th>Bidder</th><th>Worth to them</th><th>Bid</th></tr></thead>
+          <tbody id="bids"></tbody></table></div>
+        <p id="score"></p>
+      </div>
+    </section>
+  </div>
+</main>
+<script src="wasm_exec.js"></script>
+<script type="module">
+const $ = id => document.getElementById(id);
+const form = $("form");
+const AUCTIONS = 5000, STEP = 25, LAST = 1000;
+const NAMES = ["Learner", "Textbook", "Honest", "Half-price"];
+const percent = p => `${Math.round(p * 100)}%`;
+const money = n => `${n < -0.004 ? "−" : ""}$${Math.abs(n).toFixed(2)}`;
+const sum = list => list.reduce((a, b) => a + b, 0);
+let seats = [], steps = [], textbook, rule, frame, dealt, score;
+
+function setup() {
+  const kinds = [0, 1, 2, 3].map(k => form.elements[`k${k}`]);
+  if (!kinds.every(input => input.checkValidity())) return { problem: "Use whole numbers from 0 to 8." };
+  const list = kinds.flatMap((input, kind) => Array(Number(input.value)).fill(kind));
+  if (list.length < 2 || list.length > 8) return { problem: `An auction needs 2 to 8 bidders. You have ${list.length}.` };
+  return { list, rule: Number(form.elements.rule.value) };
+}
+
+function start() {
+  cancelAnimationFrame(frame);
+  const chosen = setup();
+  const answer = chosen.problem ? { error: chosen.problem } : auctions.open(chosen.rule, chosen.list, Math.floor(Math.random() * 2 ** 31));
+  $("error").hidden = !answer.error;
+  $("result").hidden = Boolean(answer.error);
+  if (answer.error) { $("error").textContent = answer.error; return; }
+  ({ list: seats, rule } = chosen);
+  textbook = answer;
+  steps = [];
+  $("play").hidden = true;
+  $("headline").textContent = "The bidders are learning…";
+  $("seller").textContent = "";
+  $("learnerKey").hidden = !seats.includes(0);
+  $("fixedKey").hidden = seats.every(kind => kind === 0);
+  if (!seats.includes(0)) $("headline").textContent = "Holding the auctions…";
+  const instant = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const tick = () => {
+    do steps.push(auctions.run(STEP)); while (instant && steps.length < AUCTIONS / STEP);
+    draw();
+    table();
+    if (steps.length < AUCTIONS / STEP) frame = requestAnimationFrame(tick);
+    else finish();
+  };
+  tick();
+}
+
+// Totals over the latest auctions, 1,000 at most.
+function latest() {
+  const recent = steps.slice(-LAST / STEP), held = recent.length * STEP;
+  return {
+    held,
+    price: sum(recent.map(s => s.prices)) / held,
+    bestUse: sum(recent.map(s => s.bestUse)) / held,
+    seats: seats.map((kind, i) => ({
+      kind,
+      share: sum(recent.map(s => s.seats[i].bids)) / sum(recent.map(s => s.seats[i].values)),
+      won: sum(recent.map(s => s.seats[i].wins)) / held,
+      profit: sum(recent.map(s => s.seats[i].profit)) / held,
+    })),
+  };
+}
+
+function row(cells, kind) {
+  const tr = document.createElement("tr");
+  cells.forEach(text => { tr.insertCell().textContent = text; });
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  dot.style.setProperty("--key", kind === 0 ? "var(--learner)" : kind === undefined ? "var(--ink)" : "var(--fixed)");
+  tr.cells[0].prepend(dot);
+  return tr;
+}
+
+function table() {
+  const { held, seats: bidders } = latest();
+  $("tableTitle").textContent = `Last ${held.toLocaleString("en-US")} auctions`;
+  $("rows").replaceChildren(...bidders.map((b, i) => row([`${i + 1}. ${NAMES[b.kind]}`, percent(b.share), percent(b.won), money(b.profit)], b.kind)));
+}
+
+function finish() {
+  const { price, bestUse, seats: bidders } = latest();
+  const learners = bidders.filter(b => b.kind === 0);
+  const answer = `The textbook answer, if everyone follows it, is ${percent(textbook.textbookShare)}.`;
+  if (learners.length) {
+    const shares = learners.map(b => Math.round(b.share * 100));
+    const low = Math.min(...shares), high = Math.max(...shares);
+    $("headline").textContent = `${learners.length === 1 ? "The learner settled" : "The learners settled"} on bidding ${low === high ? low : `${low} to ${high}`}% of what an item is worth to ${learners.length === 1 ? "it" : "them"}. ${answer}`;
+  } else {
+    $("headline").textContent = `Nobody here learns. ${answer}`;
+  }
+  $("seller").textContent = `The seller gets ${money(price)} per item, against ${money(textbook.textbookPrice)} by the textbook. ${percent(bestUse)} of items go to whoever values them most.`;
+  play();
+}
+
+function add(name, attributes, text) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
+  if (text !== undefined) el.textContent = text;
+  $("chart").append(el);
+}
+
+function draw() {
+  const svg = $("chart"), width = svg.clientWidth, height = svg.clientHeight;
+  if (!width || !steps.length) return;
+  const box = { left: 46, right: width - 14, top: 10, bottom: height - 40 };
+  const x = auction => box.left + (auction / AUCTIONS) * (box.right - box.left);
+  const y = share => box.bottom - (share / 1.25) * (box.bottom - box.top);
+  svg.replaceChildren();
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  for (const share of [0, 0.25, 0.5, 0.75, 1, 1.25]) {
+    add("line", { class: "grid", x1: box.left, x2: box.right, y1: y(share), y2: y(share) });
+    add("text", { x: box.left - 8, y: y(share) + 4, "text-anchor": "end" }, percent(share));
+  }
+  for (let n = 0; n <= AUCTIONS; n += width < 500 ? 2500 : 1000) add("text", { x: x(n), y: box.bottom + 18, "text-anchor": n === AUCTIONS ? "end" : "middle" }, n.toLocaleString("en-US"));
+  add("text", { x: (box.left + box.right) / 2, y: height - 4, "text-anchor": "middle" }, "Auctions held");
+  seats.forEach((kind, i) => {
+    const points = steps.map((s, n) => `${x((n + 0.5) * STEP).toFixed(1)},${y(s.seats[i].bids / s.seats[i].values).toFixed(1)}`);
+    add("polyline", { class: "path", style: `stroke:var(--${kind === 0 ? "learner" : "fixed"})`, points: points.join(" ") });
+  });
+  add("line", { class: "textbook", x1: box.left, x2: box.right, y1: y(textbook.textbookShare), y2: y(textbook.textbookShare) });
+}
+
+function play() {
+  auctions.sit(Math.floor(Math.random() * 2 ** 31));
+  score = { items: 0, you: 0, replaced: 0 };
+  $("play").hidden = false;
+  $("opened").hidden = true;
+  const rivals = seats.length - 1;
+  $("playIntro").textContent = `Take the seat of bidder 1 (${NAMES[seats[0]]}) against the other ${rivals === 1 ? "bidder" : rivals}. If you win, you ${rule === 0 ? "pay your own bid" : "pay the next highest bid"} and keep the difference from what the item is worth to you.`;
+  deal();
+}
+
+function deal() {
+  dealt = auctions.deal();
+  $("worth").textContent = `$${dealt}`;
+  $("bid").value = "";
+}
+
+$("bidForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const amount = $("bid").valueAsNumber;
+  const round = auctions.bid(amount);
+  $("opened").hidden = false;
+  if (round.error) { $("outcome").textContent = round.error; return; }
+  score.items++;
+  score.you += round.profit;
+  score.replaced += round.replacedProfit;
+  const won = round.winner === 0;
+  $("outcome").textContent = won
+    ? `You won an item worth ${money(dealt)} to you and paid ${money(round.price)}: ${round.profit < -0.004 ? "a loss" : "a profit"} of ${money(Math.abs(round.profit))}.`
+    : `Bidder ${round.winner + 1} won and paid ${money(round.price)}. You pay nothing.`;
+  const order = round.bids.map((bid, i) => i).sort((a, b) => round.bids[b] - round.bids[a]);
+  $("bids").replaceChildren(...order.map(i => {
+    const tr = row([i === 0 ? "You" : `${i + 1}. ${NAMES[seats[i]]}`, money(round.values[i]), money(round.bids[i])], i === 0 ? undefined : seats[i]);
+    if (i === round.winner) { tr.className = "won"; tr.cells[0].append(" (won)"); }
+    return tr;
+  }));
+  $("score").textContent = `After ${score.items} ${score.items === 1 ? "item" : "items"} you have made ${money(score.you)}. Bidder 1 would have made ${money(score.replaced)} with the same items. It would have bid ${money(round.replacedBid)} for this one.`;
+  deal();
+  $("bid").focus({ preventScroll: true });
+});
+form.addEventListener("change", start);
+form.addEventListener("submit", event => { event.preventDefault(); start(); });
+$("examples").addEventListener("click", event => {
+  const set = event.target.dataset.set?.split(",");
+  if (!set) return;
+  form.elements.rule.value = set[0];
+  set.slice(1).forEach((count, k) => { form.elements[`k${k}`].value = count; });
+  start();
+});
+new ResizeObserver(draw).observe($("chart"));
+
+try {
+  const go = new Go();
+  const { instance } = await WebAssembly.instantiateStreaming(fetch("auction.wasm"), go.importObject);
+  go.run(instance);
+  $("loading").hidden = true;
+  start();
+} catch (error) {
+  $("loading").textContent = "The auctions could not be loaded. Start the page with “go run . serve” in the project folder.";
+  console.error(error);
+}
+</script>
+</body>
+</html>

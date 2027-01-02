@@ -53,6 +53,24 @@ jobs:
       - run: duckdb -bail -f tests.sql
       - run: duckdb -bail -cmd "SET VARIABLE cities = 20" -f generate.sql -f detect.sql -f evaluate.sql
 
+  auction-bidders:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: auction-bidders
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          cache: false
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+      - run: GOOS=js GOARCH=wasm go build -o /dev/null .
+      - run: go run . -evaluate
+
   edi-claims-pipeline:
     runs-on: ubuntu-latest
     timeout-minutes: 10

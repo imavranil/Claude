@@ -5,6 +5,7 @@
 | [spam-filter](spam-filter) | Python | Naive Bayes spam filter that also runs in the browser |
 | [virality-predictor](virality-predictor) | JavaScript | Estimates the chance that a post goes viral from its first views and shares |
 | [city-anomalies](city-anomalies) | SQL (DuckDB) | Finds power cuts, leaks and closed roads in an invented city's hourly readings |
+| [auction-bidders](auction-bidders) | Go (WebAssembly) | Bidders who learn from experience how much to bid, and a seat for you to bid against them |
 
 ## Software testing projects
 
